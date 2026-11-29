@@ -9,7 +9,7 @@ import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 export const runtime = 'nodejs';
 
 const ExecuteRequestSchema = z.object({
-  rows: z.array(z.array(z.string().max(2048)).max(100)).max(5000),
+  rows: z.array(z.array(z.string().max(8192)).max(100)).max(5000),
   mappings: z.array(z.object({
     sourceColumn: z.string().max(500),
     sourceIndex: z.number(),

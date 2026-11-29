@@ -33,14 +33,14 @@ const validBody = {
 };
 
 describe('POST /api/import/execute input and error handling', () => {
-  it('rejects oversized imported cell strings before executing the import', async () => {
-    const response = await POST(request({ ...validBody, rows: [['x'.repeat(2049)]] }));
+  it('rejects cell strings over the website cap before executing the import', async () => {
+    const response = await POST(request({ ...validBody, rows: [['x'.repeat(8193)]] }));
 
     expect(response.status).toBe(400);
     expect(batchCreatePlaces).not.toHaveBeenCalled();
   });
 
-  it('accepts cell strings longer than the old 500-character cap', async () => {
+  it('accepts a website-sized cell up to the website cap', async () => {
     (validateRows as jest.Mock).mockReturnValueOnce({ valid: [{}], invalid: [] });
     (preparePlacesForImport as jest.Mock).mockReturnValueOnce([
       { data: {}, rowNumber: 2, toLibrary: false },
@@ -50,10 +50,11 @@ describe('POST /api/import/execute input and error handling', () => {
       failed: [],
     });
 
-    const response = await POST(request({ ...validBody, rows: [['x'.repeat(600)]] }));
+    const website = 'https://example.com/' + 'a'.repeat(2049 - 'https://example.com/'.length);
+    const response = await POST(request({ ...validBody, rows: [[website]] }));
 
     expect(response.status).toBe(200);
-    expect(validateRows).toHaveBeenCalledWith([['x'.repeat(600)]], expect.anything());
+    expect(validateRows).toHaveBeenCalledWith([[website]], expect.anything());
   });
 
   it('returns a generic error when import persistence fails', async () => {

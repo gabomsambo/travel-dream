@@ -1,5 +1,6 @@
 /** @jest-environment jsdom */
 import { render, screen } from '@testing-library/react';
+import { InboxPageClient } from '@/components/inbox/inbox-page-client';
 import { InboxScreen } from '@/components/inbox/inbox-screen';
 import { buildInboxScreen } from '@/lib/inbox-page-model';
 import type { InboxLinkItem } from '@/lib/inbox-link-items';
@@ -271,6 +272,26 @@ it('reports photos that failed to read as not attached, not as read', () => {
 
   expect(screen.getByRole('status')).toHaveTextContent('2 photos could not be read and were not attached to any place.');
   expect(screen.queryByText('Photos read. They are attached to the places found in this TikTok post.')).not.toBeInTheDocument();
+});
+
+it('counts places from saved links in the Inbox review set', () => {
+  const linked: InboxLinkItem = {
+    ...noContextLink,
+    id: 'src_link_review',
+    places: [
+      { id: 'inbox-place', name: 'Cancún', status: 'inbox' },
+      { id: 'library-place', name: 'Mexico City', status: 'library' },
+    ],
+  };
+
+  render(<InboxPageClient uploads={[]} toReviewPlaceIds={[]} addedAnotherWay={[]} linkItems={[linked]} />);
+
+  expect(screen.getByRole('heading', { name: '1 new place to review' })).toBeInTheDocument();
+  expect(screen.getAllByRole('link', { name: 'Review 1 place' }).length).toBeGreaterThan(0);
+  expect(screen.getByText('From TikTok link · 1 place ready to review.')).toBeInTheDocument();
+  expect(screen.queryByText('Your screenshots come back here as places.')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Choose screenshots' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Added another way')).not.toBeInTheDocument();
 });
 
 it('highlights the link that was just shared and says it was saved', () => {

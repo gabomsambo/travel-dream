@@ -149,7 +149,7 @@ describe('GET /share-target', () => {
     expect(await aliceLinkCount()).toBe(before);
   });
 
-  it('does not save on the same-origin document navigation that login returns to', async () => {
+  it('saves on the return from login when the installed-app marker is present', async () => {
     (getCurrentUser as jest.Mock).mockResolvedValueOnce(null);
     const signedOut = await openInstalled({ text: `see ${POST_URL}` });
     expect(signedOut.location?.pathname).toBe('/login');
@@ -163,9 +163,9 @@ describe('GET /share-target', () => {
       `https://tabi.test${signedOut.location?.pathname}${signedOut.location?.search ?? ''}`,
     );
     expect(res.status).toBe(303);
-    expect(res.location?.pathname).toBe('/share-target/confirm');
-    expect(res.location?.searchParams.get('url')).toBe(POST_URL);
-    expect(await aliceLinkCount()).toBe(before);
+    expect(res.location?.pathname).toBe('/inbox');
+    expect(res.location?.searchParams.get('shared')).toBe('saved');
+    expect(await aliceLinkCount()).toBe(before + 1);
   });
 
   it.each([
@@ -173,7 +173,7 @@ describe('GET /share-target', () => {
     ['a sibling subdomain', 'same-site'],
     ['a same-origin page', 'same-origin'],
     ['a browser that sends no fetch metadata', null],
-  ])('asks for a tap instead of saving when reached from %s', async (_label, site) => {
+  ])('asks for a tap instead of saving when reached from %s without the marker', async (_label, site) => {
     const before = await aliceLinkCount();
     const res = await open({ url: POST_URL }, site);
     expect(res.status).toBe(303);
@@ -189,15 +189,16 @@ describe('GET /share-target', () => {
   });
 
   it.each([
-    ['missing marker', { text: POST_URL }, 'same-origin', 'navigate'],
-    ['cross-site navigation', { src: 'pwa', text: POST_URL }, 'cross-site', 'navigate'],
-    ['same-site navigation', { src: 'pwa', text: POST_URL }, 'same-site', 'navigate'],
-    ['non-navigation request', { src: 'pwa', text: POST_URL }, 'same-origin', 'cors'],
-  ])('keeps confirmation for a marked request that is not a safe installed-app navigation (%s)', async (_label, query, site, mode) => {
+    ['a same-origin Referer from another page of this site', 'same-origin', 'navigate', 'https://tabi.test/library'],
+    ['cross-site metadata', 'cross-site', 'navigate', undefined],
+    ['no fetch metadata', null, undefined, undefined],
+  ] as const)('saves a marked installed-app request even with %s', async (_label, site, mode, referer) => {
     const before = await aliceLinkCount();
-    const res = await open(query, site, mode);
-    expect(res.location?.pathname).toBe('/share-target/confirm');
-    expect(await aliceLinkCount()).toBe(before);
+    const res = await open({ src: 'pwa', text: POST_URL }, site, mode, referer);
+    expect(res.status).toBe(303);
+    expect(res.location?.pathname).toBe('/inbox');
+    expect(res.location?.searchParams.get('shared')).toBe('saved');
+    expect(await aliceLinkCount()).toBe(before + 1);
   });
 
   it('saves into the signed-in user\'s own Inbox only', async () => {

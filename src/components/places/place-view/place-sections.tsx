@@ -57,6 +57,7 @@ export function WhyItsHere({ place }: { place: PlaceWithRelations }) {
         {found && (
           <span className="inline-flex items-center gap-1">
             <Quote className="h-3.5 w-3.5" aria-hidden />
+            {/* describeSource is source-aware: imported TikTok photos use the post title. */}
             Found via {found.title}
             {firstSource?.meta?.author ? ` · ${firstSource.meta.author}` : ""}
           </span>

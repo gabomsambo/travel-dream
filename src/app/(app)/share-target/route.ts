@@ -11,20 +11,15 @@ import { checkRateLimit, getClientIdentifier } from '@/lib/rate-limit';
  * `text`, so the first TikTok or Instagram URL in any of the three is saved.
  *
  * Signed out, middleware sends the visitor through /login and back here with
- * the query intact. After signing in the link is not saved yet: the confirm
- * page asks for one tap, because the same-origin return from /login looks
- * exactly like a link on a page someone else controls. Signed in, that button
- * POSTs here and the browser lands on the link in the Inbox.
+ * the query (marker included) intact. The confirm page is only for arrivals
+ * without the marker; its button POSTs here and lands on the link in the Inbox.
  *
- * A GET that writes is what the share-target spec asks for, so it saves
- * straight away for a browser-started navigation (`Sec-Fetch-Site: none`) or
- * for the manifest-marked installed-app document navigation after Fetch
- * Metadata logs confirm its shape. A same-origin document navigation that
- * carries a Referer from this site is the return from /login or the auth
- * callback, which can be a link someone else controls: it still gets the
- * confirm page. The marker is public, so cross-site, same-site and
- * metadata-free requests also get the confirm page. The confirm page's POST
- * saves only when it is signed in and same-origin.
+ * A GET that writes is what the share-target spec asks for, so a request that
+ * carries the manifest's `src=pwa` marker saves straight away, whether the
+ * installed app was cold-started or already open (and so returns a same-origin
+ * Referer). Arrivals without the marker — a plain link, another site, or a
+ * request with no marker — get the confirm page. The confirm page's POST saves
+ * only when it is signed in and same-origin.
  */
 
 export const runtime = 'nodejs';
@@ -54,17 +49,6 @@ function isSameOrigin(request: NextRequest): boolean {
   return origin !== null && origin === request.nextUrl.origin;
 }
 
-/** A navigation a page on this site started: the return from /login or the auth callback. */
-function isSameOriginReturn(request: NextRequest): boolean {
-  const referer = request.headers.get('referer');
-  if (!referer) return false;
-  try {
-    return new URL(referer).origin === request.nextUrl.origin;
-  } catch {
-    return false;
-  }
-}
-
 function formValue(form: FormData, key: string): string | undefined {
   const value = form.get(key);
   return typeof value === 'string' ? value : undefined;
@@ -86,12 +70,6 @@ async function saveAndGo(request: NextRequest, userId: string, sharedUrl: string
 
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
-  const fetchSite = request.headers.get('sec-fetch-site');
-  const fetchMode = request.headers.get('sec-fetch-mode');
-  const fetchUser = request.headers.get('sec-fetch-user');
-  // These low-cardinality browser headers help confirm the installed WebAPK's
-  // navigation shape. Never log the shared URL or user-provided query values.
-  console.info('[Share Target] Fetch Metadata', { site: fetchSite, mode: fetchMode, user: fetchUser });
   const user = await getCurrentUser();
   if (!user) return loginWith(request);
 
@@ -102,15 +80,10 @@ export async function GET(request: NextRequest) {
   });
   if (!sharedUrl) return go(request, inboxWith('missing'));
 
-  // `src=pwa` is public and is not authentication. Keep the Fetch Metadata
-  // boundary: browser-started navigations (`none`) retain the original path;
-  // an installed-app same-origin navigation must also be a document navigate
-  // that no page on this site referred. Cross-site/same-site and metadata-free
-  // GETs, and the same-origin return from /login, still require an explicit tap.
-  const installedAppNavigation = params.get('src') === 'pwa'
-    && (fetchSite === 'none'
-      || (fetchSite === 'same-origin' && fetchMode === 'navigate' && !isSameOriginReturn(request)));
-  if (!installedAppNavigation) return go(request, confirmWith(sharedUrl));
+  // `src=pwa` is the manifest marker for a share launched from the installed
+  // app. The GET is authenticated, so it only ever saves the signed-in user's
+  // own share; arrivals without the marker still get an explicit tap.
+  if (params.get('src') !== 'pwa') return go(request, confirmWith(sharedUrl));
 
   return saveAndGo(request, user.id, sharedUrl);
 }

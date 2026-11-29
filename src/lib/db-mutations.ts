@@ -1,4 +1,4 @@
-import { eq, and, inArray, count, sql, desc, lt, ne, or, type SQL } from 'drizzle-orm';
+import { eq, and, inArray, count, sql, desc, lt, type SQL } from 'drizzle-orm';
 import { db } from '@/db';
 import { releaseBlobIfUnreferenced, releaseBlobsIfUnreferenced } from '@/lib/shared-blob';
 import { sources, places, collections, sourcesToPlaces, placesToCollections, mergeLogs, attachments, reservations, placeLinks, dismissedDuplicates } from '@/db/schema';
@@ -2284,13 +2284,17 @@ export interface ClaimAttempt {
  * Atomically claim the next claimable queued source, round-robin across users.
  *
  * Global FIFO lets one account's large batch monopolize every claim until it
- * drains. Instead, each active row (queued, extracting, enriching) is ranked
- * within its owner by `created_at`, and claimable rows are claimed in
- * rank-then-created order. A user's in-flight rows keep their rank, so after a
- * user takes a turn its next row is rank 2, not rank 1 again: every user with
- * queued work gets a turn before any user's second item, and a large batch is
- * not starved by many small queues. `id` breaks ties so the order is
- * deterministic.
+ * drains. Instead, the queue serves the user who was served longest ago: each
+ * user's most recent claim is tracked by the newest `processing_started_at`
+ * across all their sources (completed and deferred rows keep it, so a turn is
+ * never forgotten when the item leaves the active set). Claimable rows order by
+ * that turn, then FIFO within the user.
+ *
+ * This is true round-robin: after a user takes a turn its next item goes behind
+ * every user who has been served less recently, so one user's batch cannot take
+ * consecutive turns ahead of another user's queued item. Users who have never
+ * been served sort first, oldest created first. `served_count` and then `id`
+ * break residual ties (including same-millisecond claims) deterministically.
  *
  * Sources backing off after an interruption (`next_attempt_at` in the future)
  * are not candidates; NULL means ready, so pre-existing rows and freshly queued
@@ -2303,34 +2307,30 @@ export async function claimNextQueuedSource(
 ): Promise<ClaimAttempt> {
   return withErrorHandling(async () => {
     const nowIso = new Date().toISOString();
-    const rankedQueue = db.select({
-      id: sourcesCurrentSchema.id,
-      processingStatus: sourcesCurrentSchema.processingStatus,
-      createdAt: sourcesCurrentSchema.createdAt,
-      claimRank: sql<number>`ROW_NUMBER() OVER (
-        PARTITION BY ${sourcesCurrentSchema.userId}
-        ORDER BY ${sourcesCurrentSchema.createdAt}, ${sourcesCurrentSchema.id}
-      )`.as('claim_rank'),
+    const userTurns = db.select({
+      userId: sourcesCurrentSchema.userId,
+      lastTurn: sql<string | null>`MAX(${sourcesCurrentSchema.processingStartedAt})`.as('last_turn'),
+      servedCount: sql<number>`COUNT(${sourcesCurrentSchema.processingStartedAt})`.as('served_count'),
     })
       .from(sourcesCurrentSchema)
-      .where(and(
-        inArray(sourcesCurrentSchema.processingStatus, ['queued', 'extracting', 'enriching']),
-        or(
-          ne(sourcesCurrentSchema.processingStatus, 'queued'),
-          isClaimableNow(nowIso)
-        )
-      ))
-      .as('ranked_queue');
+      .groupBy(sourcesCurrentSchema.userId)
+      .as('user_turns');
 
     const candidates = await db.select({
-      id: rankedQueue.id,
+      id: sourcesCurrentSchema.id,
     })
-      .from(rankedQueue)
-      .where(eq(rankedQueue.processingStatus, 'queued'))
+      .from(sourcesCurrentSchema)
+      .leftJoin(userTurns, eq(userTurns.userId, sourcesCurrentSchema.userId))
+      .where(and(
+        eq(sourcesCurrentSchema.processingStatus, 'queued'),
+        isClaimableNow(nowIso)
+      ))
       .orderBy(
-        sql`claim_rank`,
-        rankedQueue.createdAt,
-        rankedQueue.id,
+        sql`${userTurns.lastTurn} IS NOT NULL`,
+        userTurns.lastTurn,
+        userTurns.servedCount,
+        sourcesCurrentSchema.createdAt,
+        sourcesCurrentSchema.id,
       )
       .limit(candidateLimit);
 

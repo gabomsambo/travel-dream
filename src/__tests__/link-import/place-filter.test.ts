@@ -72,9 +72,20 @@ it('matches each slide to the one known venue it depicts and falls back to the f
 
   expect(selectTikTokPhotoPlaceForSlide(known, ['Manteigaria'])?.id).toBe('plc_cafe')
   expect(selectTikTokPhotoPlaceForSlide(known, ['Hotel Aurora'])?.id).toBe('plc_hotel')
+  expect(selectTikTokPhotoPlaceForSlide(known, ['Manteigaria, Lisbon'])?.id).toBe('plc_cafe')
+  expect(selectTikTokPhotoPlaceForSlide(known, ['Manteigaria', 'Lisbon'])?.id).toBe('plc_cafe')
   expect(selectTikTokPhotoPlaceForSlide(known, ['Somewhere unrecognised'])?.id).toBe('plc_hotel')
   expect(selectTikTokPhotoPlaceForSlide(known, [])?.id).toBe('plc_hotel')
   expect(selectTikTokPhotoPlaceForSlide([], ['Manteigaria'])).toBeNull()
+})
+
+it('does not pick the first named place when a slide read lists several known places', () => {
+  const known = [
+    { id: 'plc_hotel', name: 'Hotel Aurora' },
+    { id: 'plc_cafe', name: 'Manteigaria' },
+  ]
+
+  expect(selectTikTokPhotoPlaceForSlide(known, ['Manteigaria', 'Hotel Aurora'])?.id).toBe('plc_hotel')
 })
 
 it('drops Google locality and administrative results before duplicate matching', () => {
@@ -105,4 +116,23 @@ it('persists only the extraction entries whose enriched result stayed a venue', 
     [extracted[0]],
     [enriched[0]],
   )).toEqual([])
+})
+
+it('drops a name-only Google hit that could not classify the entry as a venue', () => {
+  expect(filterSocialLinkEnrichedPlaces([
+    enrichedPlace({ name: 'Alfama', googleNameOnly: true, googleTypes: [] }),
+    enrichedPlace({ name: 'Manteigaria', googleNameOnly: true, googleTypes: ['cafe', 'establishment'] }),
+  ]).map((item) => item.name)).toEqual(['Manteigaria'])
+
+  expect(filterSocialLinkEnrichedPlaces([
+    enrichedPlace({ name: 'Hotel Aurora', googleTypes: [] }),
+  ]).map((item) => item.name)).toEqual(['Hotel Aurora'])
+
+  expect(filterSocialLinkExtractedPlaces(
+    [place({ name: 'Alfama', kind: 'landmark' }), place({ name: 'Manteigaria', kind: 'cafe' })],
+    [
+      enrichedPlace({ name: 'Alfama', googleNameOnly: true, googleTypes: undefined }),
+      enrichedPlace({ name: 'Manteigaria', googleNameOnly: true, googleTypes: ['cafe'] }),
+    ],
+  ).map((item) => item.name)).toEqual(['Manteigaria'])
 })

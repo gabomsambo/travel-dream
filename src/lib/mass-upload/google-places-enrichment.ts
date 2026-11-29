@@ -149,7 +149,8 @@ export class GooglePlacesEnrichmentService {
 
     // A transient Google outage propagates: the screenshot is retried later
     // rather than stored as a place Google never actually confirmed.
-    return this.applyEnrichment(base, await lookup);
+    const nameOnly = Boolean(options.allowNameOnly) && !place.city && !place.country && !place.address;
+    return this.applyEnrichment(base, await lookup, nameOnly);
   }
 
   private async lookup(
@@ -340,9 +341,16 @@ export class GooglePlacesEnrichmentService {
 
   private applyEnrichment(
     base: PipelinePlace,
-    result: GoogleEnrichmentResult | null
+    result: GoogleEnrichmentResult | null,
+    nameOnly = false
   ): PipelinePlace {
     if (!result) return base;
+
+    if (nameOnly) {
+      base.googleTypes = result.types ?? [];
+      base.googleNameOnly = true;
+      return base;
+    }
 
     base.coords = result.coords;
     base.address = result.address;

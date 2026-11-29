@@ -66,7 +66,7 @@ npm run docker:down
 
 **Features included in Docker setup:**
 - ✅ Next.js app with hot reload
-- ✅ Local Redis for rate limiting
+- ✅ Local Redis service (the app uses Upstash for rate limiting and spend protection — see [DOCKER.md](./DOCKER.md))
 - ✅ All image processing dependencies (Sharp, VIPS)
 - ✅ Tesseract OCR pre-installed
 

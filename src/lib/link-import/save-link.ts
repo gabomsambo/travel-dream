@@ -277,7 +277,7 @@ async function refreshExistingLink(
   resolution: LinkResolution,
   caption: string | undefined,
 ): Promise<{ source: SourceRow; requeued: boolean }> {
-  const enrichment = await enrichLinkDetails(link, undefined, { userId: tdb.userId });
+  const enrichment = await enrichLinkDetails(link, undefined, { userId: tdb.userId, waitForSlot: true });
   const details = enrichment.details;
   const priorMeta = (existing.meta ?? {}) as SourceMeta;
   const priorLink = priorMeta.link;
@@ -405,7 +405,7 @@ export async function saveSocialLink(
     return { ok: true, source: refreshed.source, duplicate: true };
   }
 
-  const enrichment = await enrichLinkDetails(link, undefined, { userId });
+  const enrichment = await enrichLinkDetails(link, undefined, { userId, waitForSlot: true });
   const details = enrichment.details;
   const effectiveCaption = caption || details.caption;
   const metaLink = buildLinkMeta(

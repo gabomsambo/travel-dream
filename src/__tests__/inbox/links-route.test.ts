@@ -154,7 +154,7 @@ describe('POST /api/inbox/links', () => {
     expect(enrichLinkDetails).toHaveBeenCalledWith(
       expect.objectContaining({ platform: 'instagram', kind: 'instagram-post', postId: 'C8abcDEFghi' }),
       undefined,
-      { userId: ALICE.id },
+      { userId: ALICE.id, waitForSlot: true },
     );
     expect(String(await readCell('SELECT ocr_text FROM sources WHERE id = ?', [body.sourceId])))
       .toContain('A pastry stop in Alfama, Lisbon');

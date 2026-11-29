@@ -60,6 +60,9 @@ jest.mock('@vercel/blob', () => ({
 jest.mock('@/lib/link-import/providers/tiktok-page', () => ({
   tiktokPageProvider: { getDetails: jest.fn() },
 }));
+jest.mock('@/lib/link-import/providers/instagram-preview', () => ({
+  instagramPreviewProvider: { getDetails: jest.fn() },
+}));
 jest.mock('@/lib/tiktok-private-blob', () => ({
   ...jest.requireActual('@/lib/tiktok-private-blob'),
   getTikTokPrivateBlob: jest.fn(),
@@ -73,6 +76,7 @@ const mockEnrichPlaces = jest.fn();
 
 import { processQueue } from '@/lib/mass-upload/queue-processor';
 import { tiktokPageProvider } from '@/lib/link-import/providers/tiktok-page';
+import { instagramPreviewProvider } from '@/lib/link-import/providers/instagram-preview';
 import { QUEUE_CONFIG } from '@/lib/mass-upload/queue-config';
 import { GooglePlacesUnavailableError } from '@/lib/mass-upload/google-places-enrichment';
 import { getTikTokPrivateBlob, putTikTokPrivateBlob } from '@/lib/tiktok-private-blob';
@@ -370,6 +374,102 @@ describe('processQueue', () => {
     expect(result.deferred).toBe(1);
     expect(result.interrupted).toBe(0);
     expect(source.processingInterruptions).toBe(2);
+  });
+
+  it('defers a throttled Instagram preview read without consuming interruption budget', async () => {
+    const source = createMockSource({
+      type: 'url',
+      uri: 'https://www.instagram.com/p/CQdSTP1CJ5z/',
+      ocrText: 'Social link: https://www.instagram.com/p/CQdSTP1CJ5z/',
+      processingInterruptions: 1,
+      meta: {
+        platform: 'instagram',
+        link: {
+          platform: 'instagram',
+          kind: 'instagram-post',
+          postId: 'CQdSTP1CJ5z',
+          canonicalUrl: 'https://www.instagram.com/p/CQdSTP1CJ5z/',
+          providers: [{
+            provider: 'instagram-preview',
+            status: 'empty',
+            reason: 'throttled',
+            fetchedAt: '2026-03-01T00:00:00.000Z',
+          }],
+        },
+      },
+    });
+    queueOf(source);
+    (instagramPreviewProvider.getDetails as jest.Mock).mockResolvedValue({ empty: true, reason: 'throttled' });
+
+    const result = await processQueue({ workerId: 'w_instagram_throttled' });
+
+    expect(instagramPreviewProvider.getDetails).toHaveBeenCalledWith(
+      expect.objectContaining({ postId: 'CQdSTP1CJ5z', platform: 'instagram' }),
+      { userId: source.userId },
+    );
+    expect(mockDeferral).toHaveBeenCalledTimes(1);
+    expect(mockDeferral).toHaveBeenCalledWith(
+      source.id,
+      expect.any(String),
+      expect.stringContaining('throttled'),
+    );
+    expect(mockInterruption).not.toHaveBeenCalled();
+    expect(mockFailure).not.toHaveBeenCalled();
+    expect(mockExtractFromText).not.toHaveBeenCalled();
+    expect(result.deferred).toBe(1);
+    expect(source.processingInterruptions).toBe(1);
+  });
+
+  it('persists a successful deferred Instagram preview read before extraction', async () => {
+    const source = createMockSource({
+      type: 'url',
+      uri: 'https://www.instagram.com/reel/DLHx_WNoXoY/',
+      ocrText: 'Social link: https://www.instagram.com/reel/DLHx_WNoXoY/',
+      meta: {
+        platform: 'instagram',
+        link: {
+          platform: 'instagram',
+          kind: 'instagram-reel',
+          postId: 'DLHx_WNoXoY',
+          canonicalUrl: 'https://www.instagram.com/reel/DLHx_WNoXoY/',
+          providers: [{
+            provider: 'instagram-preview',
+            status: 'empty',
+            reason: 'throttled',
+            fetchedAt: '2026-03-01T00:00:00.000Z',
+          }],
+        },
+      },
+    });
+    queueOf(source);
+    (instagramPreviewProvider.getDetails as jest.Mock).mockResolvedValue({
+      details: {
+        caption: 'Sunset at the beach in Menorca',
+        author: 'Island Notes',
+        title: 'Menorca coast',
+      },
+    });
+
+    const result = await processQueue({ workerId: 'w_instagram_ok' });
+
+    expect(mockExtractFromText).toHaveBeenCalledWith(
+      expect.stringContaining('Sunset at the beach in Menorca'),
+      'instagram',
+    );
+    expect(mockCache).toHaveBeenCalledWith(
+      source.id,
+      expect.any(String),
+      expect.objectContaining({
+        deferredLinkRead: expect.objectContaining({
+          ocrText: expect.stringContaining('Sunset at the beach in Menorca'),
+          providers: [expect.objectContaining({ provider: 'instagram-preview', status: 'ok' })],
+          details: expect.objectContaining({ caption: 'Sunset at the beach in Menorca' }),
+          title: 'Menorca coast',
+          author: 'Island Notes',
+        }),
+      }),
+    );
+    expect(result.completed).toBe(1);
   });
 
   it('completes blocked TikTok reads through the saved-link fallback and records guidance', async () => {

@@ -340,6 +340,9 @@ describe('processQueue', () => {
 
     expect(result.completed).toBe(1);
     expect(mockCreatePlaces).not.toHaveBeenCalled();
+    expect(mockCache).toHaveBeenLastCalledWith(source.id, expect.any(String), {
+      extraction: expect.objectContaining({ places: [] }),
+    });
   });
 
   it('defers throttled TikTok links without consuming interruption budget', async () => {
@@ -800,7 +803,7 @@ describe('processQueue', () => {
     );
   });
 
-  it('skips Google enrichment for a carousel slide whose post already linked its places', async () => {
+  it('matches a carousel slide to known places without Google enrichment or new places', async () => {
     const source = createMockSource({
       id: 'src_known_photo',
       type: 'screenshot',
@@ -823,7 +826,11 @@ describe('processQueue', () => {
 
     expect(mockExtractFromImage).toHaveBeenCalledTimes(1);
     expect(mockEnrichPlaces).not.toHaveBeenCalled();
-    expect(mockCreatePlaces).toHaveBeenCalledWith([], source.id, source.userId);
+    expect(mockCreatePlaces).toHaveBeenCalledWith(
+      [expect.objectContaining({ name: 'Test Restaurant', googlePlaceId: null })],
+      source.id,
+      source.userId,
+    );
     expect(result.completed).toBe(1);
   });
 

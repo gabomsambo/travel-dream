@@ -1,4 +1,4 @@
-import { filterSocialLinkEnrichedPlaces, filterSocialLinkPlaces, isGoogleAreaResult, selectTikTokPhotoPlace } from '@/lib/link-import/place-filter'
+import { filterSocialLinkEnrichedPlaces, filterSocialLinkExtractedPlaces, filterSocialLinkPlaces, isGoogleAreaResult, selectTikTokPhotoPlaces, selectTikTokPhotoPlaceForSlide } from '@/lib/link-import/place-filter'
 import type { GeminiExtractedPlace, PipelinePlace } from '@/types/extraction-pipeline'
 
 function place(overrides: Partial<GeminiExtractedPlace> = {}): GeminiExtractedPlace {
@@ -47,16 +47,34 @@ it('drops countries, cities, districts and area names before enrichment while ke
   expect(result[0]).toMatchObject({ city: 'Tomar', country: 'Portugal' })
 })
 
-it('selects the tagged venue first, then extraction order, and ignores area rows', () => {
+it('orders the post venues tagged first, then extraction order, and ignores area rows', () => {
   const places = [
     { id: 'plc_country', name: 'Portugal', kind: 'city', city: null, admin: null, country: null },
     { id: 'plc_cafe', name: 'Manteigaria', kind: 'cafe', city: 'Lisbon', country: 'Portugal', admin: null },
     { id: 'plc_hotel', name: 'Hotel Aurora', kind: 'hotel', city: 'Lisbon', country: 'Portugal', admin: null },
   ]
 
-  expect(selectTikTokPhotoPlace(places, 'Hotel Aurora', ['Manteigaria', 'Hotel Aurora'])?.id).toBe('plc_hotel')
-  expect(selectTikTokPhotoPlace(places, null, ['Manteigaria', 'Hotel Aurora'])?.id).toBe('plc_cafe')
-  expect(selectTikTokPhotoPlace(places, null, [])?.id).toBe('plc_cafe')
+  expect(selectTikTokPhotoPlaces(places, 'Hotel Aurora', ['Manteigaria', 'Hotel Aurora']).map((place) => place.id))
+    .toEqual(['plc_hotel', 'plc_cafe'])
+  expect(selectTikTokPhotoPlaces(places, null, ['Manteigaria', 'Hotel Aurora']).map((place) => place.id))
+    .toEqual(['plc_cafe', 'plc_hotel'])
+  expect(selectTikTokPhotoPlaces(places, null, []).map((place) => place.id))
+    .toEqual(['plc_cafe', 'plc_hotel'])
+  expect(selectTikTokPhotoPlaces(places, 'Portugal', []).map((place) => place.id))
+    .toEqual(['plc_cafe', 'plc_hotel'])
+})
+
+it('matches each slide to the one known venue it depicts and falls back to the first', () => {
+  const known = [
+    { id: 'plc_hotel', name: 'Hotel Aurora' },
+    { id: 'plc_cafe', name: 'Manteigaria' },
+  ]
+
+  expect(selectTikTokPhotoPlaceForSlide(known, ['Manteigaria'])?.id).toBe('plc_cafe')
+  expect(selectTikTokPhotoPlaceForSlide(known, ['Hotel Aurora'])?.id).toBe('plc_hotel')
+  expect(selectTikTokPhotoPlaceForSlide(known, ['Somewhere unrecognised'])?.id).toBe('plc_hotel')
+  expect(selectTikTokPhotoPlaceForSlide(known, [])?.id).toBe('plc_hotel')
+  expect(selectTikTokPhotoPlaceForSlide([], ['Manteigaria'])).toBeNull()
 })
 
 it('drops Google locality and administrative results before duplicate matching', () => {
@@ -70,4 +88,21 @@ it('drops Google locality and administrative results before duplicate matching',
   ])
 
   expect(result.map((item) => item.name)).toEqual(['Loulé Market'])
+})
+
+it('persists only the extraction entries whose enriched result stayed a venue', () => {
+  const extracted = [
+    place({ name: 'Alfama', kind: 'landmark' }),
+    place({ name: 'Manteigaria', kind: 'cafe' }),
+  ]
+  const enriched = [
+    enrichedPlace({ name: 'Alfama', googleTypes: ['political', 'neighborhood'] }),
+    enrichedPlace({ name: 'Manteigaria', googleTypes: ['cafe', 'establishment'] }),
+  ]
+
+  expect(filterSocialLinkExtractedPlaces(extracted, enriched).map((item) => item.name)).toEqual(['Manteigaria'])
+  expect(filterSocialLinkExtractedPlaces(
+    [extracted[0]],
+    [enriched[0]],
+  )).toEqual([])
 })

@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import sharp from 'sharp';
 import { put } from '@vercel/blob';
 import type { Source } from '@/types/database';
-import type { GeminiExtractionResult } from '@/types/extraction-pipeline';
+import type { GeminiExtractionResult, PipelinePlace } from '@/types/extraction-pipeline';
 import type { LinkDetails, LinkProviderRecord } from '@/types/link-import';
 import {
   cacheSourceProcessingWork,
@@ -22,7 +22,7 @@ import { getGooglePlacesEnrichmentService, GooglePlacesUnavailableError } from '
 import { QUEUE_CONFIG } from './queue-config';
 import { extractionContext } from '@/lib/link-import/extraction-context';
 import { withTikTokTaggedPlace } from '@/lib/link-import/tiktok-place';
-import { filterSocialLinkEnrichedPlaces, filterSocialLinkPlaces } from '@/lib/link-import/place-filter';
+import { filterSocialLinkEnrichedPlaces, filterSocialLinkExtractedPlaces, filterSocialLinkPlaces } from '@/lib/link-import/place-filter';
 import { isLinkDetails, isLinkProviderResult, type LinkDetailsProvider } from '@/lib/link-import/details';
 import { tiktokPageProvider } from '@/lib/link-import/providers/tiktok-page';
 import { instagramPreviewProvider } from '@/lib/link-import/providers/instagram-preview';
@@ -500,16 +500,23 @@ async function runPipeline(
     throw new ProcessingInterrupted('Lease lost before enrichment', 'watchdog');
   }
 
-  // A carousel slide whose post already linked its places only attaches the
-  // photo to those places; enriching its own extraction would be discarded.
+  // A carousel slide whose post already linked its places matches its own read
+  // against those places; enriching its extraction would mint new ones.
   const knownPhotoPlaceIds = source.type === 'screenshot'
     ? meta.tiktokPhotoImport?.knownPlaceIds ?? []
     : [];
 
   signal.throwIfAborted();
-  const candidates = knownPhotoPlaceIds.length > 0
-    ? []
-    : source.type === 'url'
+  let enrichedPlaces: PipelinePlace[];
+  if (knownPhotoPlaceIds.length > 0) {
+    enrichedPlaces = (extraction?.places ?? []).map((place) => ({
+      ...place,
+      coords: null,
+      address: place.address ?? null,
+      googlePlaceId: null,
+    }));
+  } else {
+    const candidates = source.type === 'url'
       ? await getGooglePlacesEnrichmentService().enrichPlaces(
           extraction?.places ?? [],
           source.userId,
@@ -521,9 +528,19 @@ async function runPipeline(
           source.userId,
           signal
         );
-  const enrichedPlaces = source.type === 'url'
-    ? filterSocialLinkEnrichedPlaces(candidates)
-    : candidates;
+    enrichedPlaces = source.type === 'url'
+      ? filterSocialLinkEnrichedPlaces(candidates)
+      : candidates;
+    // Persist the post-filter list, empty included, so a later caption retry
+    // does not mistake a discarded area for a found place.
+    if (source.type === 'url' && extraction) {
+      const kept = filterSocialLinkExtractedPlaces(extraction.places, candidates);
+      if (kept.length !== extraction.places.length) {
+        extraction = { ...extraction, places: kept };
+        await cacheSourceProcessingWork(source.id, leaseId, { extraction });
+      }
+    }
+  }
 
   const tagged = meta.link?.details;
   if (tagged?.placeName) {

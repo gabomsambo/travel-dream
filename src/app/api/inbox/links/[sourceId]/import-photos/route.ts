@@ -8,7 +8,7 @@ import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { forUser } from '@/lib/tenant-db';
 import { parseSocialLink } from '@/lib/link-import/url';
 import { withoutCountryHashtags } from '@/lib/link-import/extraction-context';
-import { selectTikTokPhotoPlace } from '@/lib/link-import/place-filter';
+import { selectTikTokPhotoPlaces } from '@/lib/link-import/place-filter';
 import { isLinkDetails, isLinkProviderResult } from '@/lib/link-import/details';
 import { tiktokReaderMessage } from '@/lib/inbox-link-items';
 import { tiktokPageProvider, isTikTokImageCdnUrl } from '@/lib/link-import/providers/tiktok-page';
@@ -328,20 +328,20 @@ export async function POST(
       return place ? [place] : [];
     });
     const taggedPlaceName = details.placeName ?? storedLink?.details?.placeName ?? storedLink?.placeName;
-    const selectedPlace = selectTikTokPhotoPlace(
+    const knownPhotoPlaces = selectTikTokPhotoPlaces(
       orderedKnownPlaces,
       taggedPlaceName,
       extractedPlaceNames(claim.source),
     );
-    const selectedPlaceIds = selectedPlace ? [selectedPlace.id] : [];
+    const knownPhotoPlaceIds = knownPhotoPlaces.map((place) => place.id);
     const photoCaption = withoutCountryHashtags(details.caption);
     const photoContext = [
       photoCaption ? `TikTok post caption: ${photoCaption}` : '',
       taggedPlaceName ? `TikTok tagged place: ${taggedPlaceName}` : '',
       details.placeAddress ? `TikTok tagged place address: ${details.placeAddress}` : '',
       details.placeCity ? `TikTok tagged place city: ${details.placeCity}` : '',
-      selectedPlace
-        ? `Place already identified from this post: ${[selectedPlace.name, selectedPlace.city, selectedPlace.country].filter(Boolean).join(', ')}`
+      knownPhotoPlaces.length > 0
+        ? `Places already identified from this post: ${knownPhotoPlaces.map((place) => [place.name, place.city, place.country].filter(Boolean).join(', ')).join('; ')}`
         : '',
     ].filter(Boolean).join('\n').slice(0, 8_000);
     const ids = images.map(() => `src_${randomUUID()}`);
@@ -398,7 +398,7 @@ export async function POST(
             handle,
             index,
             context: photoContext,
-            knownPlaceIds: selectedPlaceIds,
+            knownPlaceIds: knownPhotoPlaceIds,
           },
         },
         createdAt,

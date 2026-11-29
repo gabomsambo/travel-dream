@@ -323,7 +323,7 @@ describe('TikTok private photo routes', () => {
     });
   });
 
-  it('assigns imported photos only to the tagged specific place and its queue session', async () => {
+  it('carries the post’s specific places with the tagged one first for per-slide matching', async () => {
     await insertLinkSource('src_alice_link', ALICE.id, ALICE_TIKTOK_LINK, 'alicecreator', '7694185850497666335');
     await insertPlace('plc_portugal', 'Portugal', 'city', null, null);
     await insertPlace('plc_manteigaria', 'Manteigaria', 'cafe');
@@ -348,7 +348,10 @@ describe('TikTok private photo routes', () => {
     expect(response.status).toBe(200);
     const payload = await response.json() as { sourceIds: string[] };
     const imported = await client.execute({ sql: 'SELECT meta FROM sources WHERE id = ?', args: [payload.sourceIds[0]] });
-    expect(JSON.parse(String(imported.rows[0].meta)).tiktokPhotoImport.knownPlaceIds).toEqual(['plc_hotel_aurora']);
+    expect(JSON.parse(String(imported.rows[0].meta)).tiktokPhotoImport.knownPlaceIds).toEqual([
+      'plc_hotel_aurora',
+      'plc_manteigaria',
+    ]);
   });
 
   it('does not store a country hashtag in the slide context sent to the image reader', async () => {

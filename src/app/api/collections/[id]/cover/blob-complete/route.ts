@@ -71,7 +71,7 @@ export async function POST(
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Upload failed',
+        message: 'Request failed',
       },
       { status: 500 }
     );

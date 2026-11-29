@@ -6,7 +6,7 @@ import { NotFoundError } from '@/lib/db-utils';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 
 const ReorderPlacesSchema = z.object({
-  placeIds: z.array(z.string())
+  placeIds: z.array(z.string().max(200)).max(500)
     .min(1, 'At least one place ID is required')
     .max(500, 'Cannot reorder more than 500 places at once'),
 });
@@ -63,7 +63,7 @@ export async function PATCH(
       {
         status: 'error',
         message: 'Failed to reorder places',
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: 'Request failed',
       },
       { status: 500 }
     );

@@ -10,9 +10,9 @@ export const runtime = 'nodejs';
 
 const UndoMergeSchema = z.object({
   /** The kept place of the merge. Its newest merge is the one undone. */
-  placeId: z.string().min(1),
+  placeId: z.string().max(500).min(1),
   /** Optional: must name that newest merge, or the request is refused. */
-  mergeLogId: z.string().min(1).optional(),
+  mergeLogId: z.string().max(500).min(1).optional(),
 });
 
 export async function POST(request: NextRequest) {

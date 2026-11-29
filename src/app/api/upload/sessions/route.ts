@@ -99,7 +99,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Failed to create session',
+        message: 'Request failed',
         timestamp: new Date().toISOString(),
       },
       { status: 500 }
@@ -215,7 +215,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Failed to get sessions',
+        message: 'Request failed',
         timestamp: new Date().toISOString(),
       },
       { status: 500 }
@@ -297,7 +297,7 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Failed to update session',
+        message: 'Request failed',
         timestamp: new Date().toISOString(),
       },
       { status: 500 }
@@ -419,7 +419,7 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Failed to delete session',
+        message: 'Request failed',
         timestamp: new Date().toISOString(),
       },
       { status: 500 }

@@ -11,7 +11,7 @@ export const runtime = 'nodejs';
 /** How many neighbours quick look shows under "Also in {city}". */
 const NEIGHBOURS = 6;
 
-const ParamsSchema = z.object({ placeId: z.string().min(1).max(128) });
+const ParamsSchema = z.object({ placeId: z.string().max(500).min(1).max(128) });
 
 /**
  * The caller's other saved places in one place's city, for quick look's "Also

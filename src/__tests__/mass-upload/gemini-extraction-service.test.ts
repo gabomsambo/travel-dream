@@ -86,6 +86,34 @@ describe('GeminiExtractionService', () => {
     expect(result.places[24].name).toBe('Place 24');
   });
 
+  it('bounds a paid response well over the cap instead of failing the screenshot', async () => {
+    mockGenerateContent.mockResolvedValue(
+      createGeminiResponse(Array.from({ length: 101 }, (_, i) => ({ ...validPlace, name: `Place ${i}` }))),
+    );
+
+    const result = await service.extractFromImage(pngBuffer, 'test.png', 'user-a');
+    expect(result.places).toHaveLength(25);
+    expect(result.places[24].name).toBe('Place 24');
+  });
+
+  it('treats a missing, non-array, or non-object place payload as an empty extraction', async () => {
+    mockGenerateContent
+      .mockResolvedValueOnce({ response: { text: () => JSON.stringify({}) } })
+      .mockResolvedValueOnce({ response: { text: () => JSON.stringify({ places: null }) } })
+      .mockResolvedValueOnce({ response: { text: () => JSON.stringify([]) } })
+      .mockResolvedValueOnce({ response: { text: () => JSON.stringify(null) } });
+
+    const missing = await service.extractFromImage(pngBuffer, 'test.png', 'user-a');
+    const nonArray = await service.extractFromImage(pngBuffer, 'test.png', 'user-a');
+    const arrayRoot = await service.extractFromImage(pngBuffer, 'test.png', 'user-a');
+    const nullRoot = await service.extractFromImage(pngBuffer, 'test.png', 'user-a');
+
+    expect(missing.places).toEqual([]);
+    expect(nonArray.places).toEqual([]);
+    expect(arrayRoot.places).toEqual([]);
+    expect(nullRoot.places).toEqual([]);
+  });
+
   it('coerces a malformed paid response rather than failing the screenshot', async () => {
     mockGenerateContent.mockResolvedValue(
       createGeminiResponse(

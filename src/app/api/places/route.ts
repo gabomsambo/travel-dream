@@ -3,35 +3,36 @@ import { searchPlaces } from '@/lib/db-queries';
 import { createPlace } from '@/lib/db-mutations';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { z } from 'zod';
-import { PLACE_KINDS, PLACE_STATUSES } from '@/types/database';
+import { PLACE_KINDS, PLACE_STATUSES, PlaceHoursSchema } from '@/types/database';
+import { websiteUrlSchema } from '@/lib/http-url';
 
 export const dynamic = 'force-dynamic';
 
 const CreatePlaceSchema = z.object({
-  name: z.string().min(1, 'Name is required'),
+  name: z.string().max(200).min(1, 'Name is required'),
   kind: z.enum(PLACE_KINDS),
   status: z.enum(PLACE_STATUSES).default('library'),
-  description: z.string().nullable().optional(),
-  city: z.string().nullable().optional(),
-  country: z.string().nullable().optional(),
-  admin: z.string().nullable().optional(),
-  address: z.string().nullable().optional(),
-  googlePlaceId: z.string().nullable().optional(),
+  description: z.string().max(1000).nullable().optional(),
+  city: z.string().max(100).nullable().optional(),
+  country: z.string().max(100).nullable().optional(),
+  admin: z.string().max(100).nullable().optional(),
+  address: z.string().max(500).nullable().optional(),
+  googlePlaceId: z.string().max(200).nullable().optional(),
   coords: z.object({
     lat: z.number(),
     lon: z.number()
   }).nullable().optional(),
-  tags: z.array(z.string()).nullable().optional(),
-  vibes: z.array(z.string()).nullable().optional(),
-  activities: z.array(z.string()).nullable().optional(),
-  cuisine: z.array(z.string()).nullable().optional(),
-  amenities: z.array(z.string()).nullable().optional(),
-  website: z.string().url().nullable().optional().or(z.literal('')).or(z.null()),
-  phone: z.string().nullable().optional(),
-  hours: z.record(z.string()).nullable().optional(),
-  price_level: z.string().nullable().optional(),
-  best_time: z.string().nullable().optional(),
-  notes: z.string().nullable().optional(),
+  tags: z.array(z.string().max(2048)).max(2048).nullable().optional(),
+  vibes: z.array(z.string().max(2048)).max(2048).nullable().optional(),
+  activities: z.array(z.string().max(2048)).max(2048).nullable().optional(),
+  cuisine: z.array(z.string().max(2048)).max(2048).nullable().optional(),
+  amenities: z.array(z.string().max(2048)).max(2048).nullable().optional(),
+  website: websiteUrlSchema,
+  phone: z.string().max(50).nullable().optional(),
+  hours: PlaceHoursSchema.nullable().optional(),
+  price_level: z.string().max(50).nullable().optional(),
+  best_time: z.string().max(100).nullable().optional(),
+  notes: z.string().max(2000).nullable().optional(),
   confidence: z.number().default(1.0),
 });
 
@@ -81,7 +82,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         error: 'Failed to fetch places',
-        message: error instanceof Error ? error.message : 'Unknown error',
+        message: 'Request failed',
       },
       { status: 500 }
     );

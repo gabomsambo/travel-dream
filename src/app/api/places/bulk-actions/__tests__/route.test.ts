@@ -308,7 +308,8 @@ describe('/api/places/bulk-actions', () => {
 
       expect(response.status).toBe(500)
       expect(data.status).toBe('error')
-      expect(data.result.errors).toContain('Database connection failed')
+      expect(data.result.errors).toContain('Database operation failed')
+      expect(data.result.errors).not.toContain('Database connection failed')
     })
 
     it('handles invalid JSON', async () => {

@@ -202,8 +202,9 @@ export async function GET(request: NextRequest) {
     }
     const status = (error as { status?: number })?.status;
     if (status === 400) {
+      console.error('Error calling Google Places Details:', error);
       return NextResponse.json(
-        { error: error instanceof Error ? error.message : 'Place Details API error' },
+        { error: 'Request failed' },
         { status },
       );
     }

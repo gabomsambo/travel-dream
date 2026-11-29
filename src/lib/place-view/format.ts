@@ -1,4 +1,5 @@
 import type { PlaceLink, Source } from '@/types/database'
+import { normalizeHttpUrl } from '@/lib/http-url'
 
 /*
  * Formatting for the place view. Every helper here is pure and timezone-stable, so the
@@ -210,13 +211,5 @@ export const VISIT_STATUS_LABELS: Record<string, string> = {
  * the caller renders text instead of a link.
  */
 export function safeExternalUrl(value: string | null | undefined): string | null {
-  const raw = value?.trim()
-  if (!raw) return null
-  const candidate = /^[a-z][a-z\d+.-]*:/i.test(raw) ? raw : `https://${raw}`
-  try {
-    const url = new URL(candidate)
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null
-  } catch {
-    return null
-  }
+  return typeof value === 'string' ? normalizeHttpUrl(value) : null
 }

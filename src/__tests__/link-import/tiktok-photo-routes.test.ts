@@ -485,6 +485,8 @@ describe('TikTok private photo routes', () => {
     });
 
     expect(response.status).toBe(429);
+    const payload = await response.json() as { error?: string };
+    expect(payload.error).toBe('spend limit: blob-bytes');
     expect(put).not.toHaveBeenCalled();
     expect(reserveSpend).toHaveBeenCalledTimes(1);
     expect(reserveSpend).toHaveBeenCalledWith('blob-bytes', ALICE.id, 2 * imageBytes.byteLength);

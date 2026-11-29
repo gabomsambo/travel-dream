@@ -94,8 +94,10 @@ describe('links and URLs', () => {
   it('only turns http(s) values into hrefs', () => {
     expect(safeExternalUrl('https://inari.jp/en/')).toBe('https://inari.jp/en/')
     expect(safeExternalUrl('inari.jp/en')).toBe('https://inari.jp/en')
+    expect(safeExternalUrl('cafe.example:8080/menu')).toBe('https://cafe.example:8080/menu')
     expect(safeExternalUrl('javascript:alert(1)')).toBeNull()
     expect(safeExternalUrl('data:text/html,hi')).toBeNull()
+    expect(safeExternalUrl('N/A')).toBeNull()
     expect(safeExternalUrl('  ')).toBeNull()
   })
 

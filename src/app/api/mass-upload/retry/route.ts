@@ -15,7 +15,7 @@ import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 export const runtime = 'nodejs';
 
 const RetrySchema = z.object({
-  sourceIds: z.array(z.string().min(1)).min(1).max(500),
+  sourceIds: z.array(z.string().max(500).min(1)).min(1).max(500),
   /** True restores the failed or stalled row while the retry is still queued and unclaimed. */
   undo: z.boolean().optional().default(false),
 });

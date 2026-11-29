@@ -2,10 +2,15 @@ import type { Place } from '@/types/database';
 import type { FieldDefinition } from '@/types/export';
 import { transformValue } from './export-field-metadata';
 
-export function escapeCSV(value: string | null | undefined): string {
-  const str = value || '';
+const NUMERIC_CELL = /^-?\d+(\.\d+)?$/;
 
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+export function escapeCSV(value: string | null | undefined): string {
+  const original = value || '';
+  const str = /^[=+\-@\t\r]/.test(original) && !NUMERIC_CELL.test(original)
+    ? `'${original}`
+    : original;
+
+  if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
     return `"${str.replace(/"/g, '""')}"`;
   }
 

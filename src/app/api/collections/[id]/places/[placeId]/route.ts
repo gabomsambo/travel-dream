@@ -47,7 +47,7 @@ export async function DELETE(
       {
         status: 'error',
         message: 'Failed to remove place from collection',
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: 'Request failed',
       },
       { status: 500 }
     );

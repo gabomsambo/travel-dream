@@ -6,19 +6,19 @@ import { NotFoundError } from '@/lib/db-utils';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 
 const UpdateCollectionSchema = z.object({
-  name: z.string().min(1, 'Name is required').max(200, 'Name must be less than 200 characters').optional(),
+  name: z.string().max(500).min(1, 'Name is required').max(200, 'Name must be less than 200 characters').optional(),
   description: z.string().max(1000, 'Description must be less than 1000 characters').nullable().optional(),
   filters: z.object({
-    city: z.string().optional(),
-    country: z.string().optional(),
-    tags: z.array(z.string()).optional(),
-    kinds: z.array(z.string()).optional(),
-    vibes: z.array(z.string()).optional(),
-    status: z.string().optional(),
+    city: z.string().max(500).optional(),
+    country: z.string().max(500).optional(),
+    tags: z.array(z.string().max(100)).max(100).optional(),
+    kinds: z.array(z.string().max(100)).max(100).optional(),
+    vibes: z.array(z.string().max(100)).max(100).optional(),
+    status: z.string().max(500).optional(),
     minRating: z.number().optional(),
     hasCoords: z.boolean().optional(),
   }).nullable().optional(),
-  coverImageUrl: z.string().nullable().optional(),
+  coverImageUrl: z.string().max(2048).nullable().optional(),
 });
 
 export async function GET(
@@ -54,7 +54,7 @@ export async function GET(
       {
         status: 'error',
         message: 'Failed to fetch collection',
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: 'Request failed',
       },
       { status: 500 }
     );
@@ -117,7 +117,7 @@ export async function PATCH(
       {
         status: 'error',
         message: 'Failed to update collection',
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: 'Request failed',
       },
       { status: 500 }
     );
@@ -156,7 +156,7 @@ export async function DELETE(
       {
         status: 'error',
         message: 'Failed to delete collection',
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: 'Request failed',
       },
       { status: 500 }
     );

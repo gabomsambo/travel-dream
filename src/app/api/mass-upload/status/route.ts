@@ -105,7 +105,7 @@ export async function GET(request: NextRequest) {
     }
     console.error('[Mass Upload Status] Error:', error);
     return NextResponse.json(
-      { status: 'error', message: error instanceof Error ? error.message : 'Failed to get status', timestamp: new Date().toISOString() },
+      { status: 'error', message: 'Request failed', timestamp: new Date().toISOString() },
       { status: 500 }
     );
   }

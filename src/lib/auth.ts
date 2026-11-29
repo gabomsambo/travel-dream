@@ -9,6 +9,7 @@ import { authConfig } from './auth.config';
 import { normalizeEmail } from './auth-email';
 import { authorizeCredentials } from './credentials-auth';
 import { resolveGoogleSignIn } from './email-verification';
+import { authEvents } from './auth-event-logging';
 
 /**
  * Full server-side NextAuth config: the edge-safe base from auth.config.ts plus
@@ -78,9 +79,5 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       return true;
     },
   },
-  events: {
-    async createUser({ user }) {
-      console.log(`New user created: ${user.email}`);
-    },
-  },
+  events: authEvents,
 });

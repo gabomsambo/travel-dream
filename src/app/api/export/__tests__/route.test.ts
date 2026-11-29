@@ -244,7 +244,7 @@ describe('POST /api/export', () => {
 
       expect(response.status).toBe(404);
       expect(data.status).toBe('error');
-      expect(data.message).toContain('not found');
+      expect(data.message).toBe('Request failed');
     });
 
     it('should return 500 for database errors', async () => {
@@ -265,7 +265,8 @@ describe('POST /api/export', () => {
 
       expect(response.status).toBe(500);
       expect(data.status).toBe('error');
-      expect(data.message).toBe('Database connection failed');
+      expect(data.message).toBe('Request failed');
+      expect(data.message).not.toContain('Database connection failed');
     });
 
     it('should return 404 for no places found', async () => {

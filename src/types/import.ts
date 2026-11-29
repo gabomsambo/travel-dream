@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { PLACE_KINDS, PLACE_STATUSES } from './database';
+import { PLACE_KINDS, PLACE_STATUSES, PlaceHoursSchema } from './database';
 import type { NewPlace } from './database';
+import { importWebsiteUrlSchema } from '@/lib/http-url';
 
 export type ImportFormat = 'csv' | 'xlsx';
 
@@ -88,7 +89,7 @@ const ArrayFieldSchema = z.preprocess(
     if (typeof val === 'string') return splitArrayField(val);
     return [];
   },
-  z.array(z.string()).default([])
+  z.array(z.string().max(2048)).max(2048).default([])
 );
 
 const NullableArrayFieldSchema = z.preprocess(
@@ -98,7 +99,7 @@ const NullableArrayFieldSchema = z.preprocess(
     if (typeof val === 'string') return splitArrayField(val);
     return null;
   },
-  z.array(z.string()).nullable()
+  z.array(z.string().max(2048)).max(2048).nullable()
 );
 
 const RatingSchema = z.preprocess(
@@ -137,7 +138,7 @@ const HoursSchema = z.preprocess(
     }
     return null;
   },
-  z.record(z.string(), z.string()).nullable()
+  PlaceHoursSchema.nullable()
 );
 
 const KindSchema = z.preprocess(
@@ -177,15 +178,15 @@ const KindSchema = z.preprocess(
 );
 
 export const ImportPlaceSchema = z.object({
-  name: z.string().min(1, 'Name is required'),
+  name: z.string().min(1, 'Name is required').max(200),
   kind: KindSchema,
   status: z.enum(PLACE_STATUSES).default('inbox'),
 
-  city: z.string().nullable().optional(),
-  country: z.string().nullable().optional(),
-  admin: z.string().nullable().optional(),
-  address: z.string().nullable().optional(),
-  googlePlaceId: z.string().nullable().optional(),
+  city: z.string().max(100).nullable().optional(),
+  country: z.string().max(100).nullable().optional(),
+  admin: z.string().max(100).nullable().optional(),
+  address: z.string().max(500).nullable().optional(),
+  googlePlaceId: z.string().max(200).nullable().optional(),
   coords: CoordsSchema,
 
   altNames: ArrayFieldSchema,
@@ -196,9 +197,9 @@ export const ImportPlaceSchema = z.object({
   amenities: NullableArrayFieldSchema,
   companions: NullableArrayFieldSchema,
 
-  description: z.string().nullable().optional(),
-  notes: z.string().nullable().optional(),
-  practicalInfo: z.string().nullable().optional(),
+  description: z.string().max(1000).nullable().optional(),
+  notes: z.string().max(2000).nullable().optional(),
+  practicalInfo: z.string().max(1000).nullable().optional(),
 
   ratingSelf: RatingSchema,
   confidence: ConfidenceSchema,
@@ -211,31 +212,31 @@ export const ImportPlaceSchema = z.object({
     z.number().min(0).max(5).default(0)
   ),
 
-  price_level: z.string().nullable().optional(),
-  best_time: z.string().nullable().optional(),
+  price_level: z.string().max(50).nullable().optional(),
+  best_time: z.string().max(100).nullable().optional(),
 
   website: z.preprocess(
     (val) => {
       if (!val || val === '') return null;
       return val;
     },
-    z.string().nullable().optional()
+    importWebsiteUrlSchema.nullable().optional()
   ),
-  phone: z.string().nullable().optional(),
+  phone: z.string().max(50).nullable().optional(),
   email: z.preprocess(
     (val) => {
       if (!val || val === '') return null;
       return val;
     },
-    z.string().email().nullable().optional().or(z.null()).or(z.literal(''))
+    z.string().max(200).email().nullable().optional().or(z.null()).or(z.literal(''))
   ),
   hours: HoursSchema,
 
   visitStatus: z.enum(['not_visited', 'visited', 'planned']).default('not_visited'),
-  lastVisited: z.string().nullable().optional(),
-  plannedVisit: z.string().nullable().optional(),
+  lastVisited: z.string().max(500).nullable().optional(),
+  plannedVisit: z.string().max(500).nullable().optional(),
 
-  recommendedBy: z.string().nullable().optional(),
+  recommendedBy: z.string().max(200).nullable().optional(),
 });
 
 export type ImportPlaceInput = z.input<typeof ImportPlaceSchema>;

@@ -3,15 +3,16 @@ import { createPlaceLink } from '@/lib/db-mutations';
 import { NotFoundError } from '@/lib/db-utils';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { z } from 'zod';
+import { httpUrlSchema } from '@/lib/http-url';
 
 export const runtime = 'nodejs';
 
 const LinkSchema = z.object({
-  url: z.string().url('Invalid URL format'),
-  title: z.string().optional(),
-  description: z.string().optional(),
+  url: httpUrlSchema,
+  title: z.string().max(200).optional(),
+  description: z.string().max(2000).optional(),
   type: z.enum(['website', 'social', 'booking', 'review', 'article']).optional(),
-  platform: z.string().optional(),
+  platform: z.string().max(100).optional(),
 });
 
 export async function POST(
@@ -59,7 +60,7 @@ export async function POST(
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Failed to create link',
+        message: 'Request failed',
       },
       { status: 500 }
     );

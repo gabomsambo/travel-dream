@@ -10,7 +10,7 @@ import { releaseBlobsIfUnreferencedByAnyTenant } from '@/lib/shared-blob';
 export const runtime = 'nodejs';
 
 const CancelSchema = z.object({
-  sessionId: z.string().min(1),
+  sessionId: z.string().max(500).min(1),
 });
 
 export async function POST(request: NextRequest) {
@@ -108,7 +108,7 @@ export async function POST(request: NextRequest) {
     }
     console.error('[MassUpload Cancel] Error:', error);
     return NextResponse.json(
-      { status: 'error', message: error instanceof Error ? error.message : 'Cancel failed' },
+      { status: 'error', message: 'Request failed' },
       { status: 500 }
     );
   }

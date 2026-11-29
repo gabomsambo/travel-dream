@@ -24,7 +24,7 @@ const BulkActionSchema = z.object({
   }),
   // Only for "set-visit-status": the Library's Dreaming / Planned / Been.
   visitStatus: z.enum(['not_visited', 'planned', 'visited']).optional(),
-  placeIds: z.array(z.string().min(1, 'Place ID cannot be empty'), {
+  placeIds: z.array(z.string().max(500).min(1, 'Place ID cannot be empty'), {
     required_error: 'Place IDs are required',
     invalid_type_error: 'Place IDs must be an array of strings'
   }).min(1, 'At least one place ID is required').max(STATUS_CHANGE_PLACE_CAP, `Cannot process more than ${STATUS_CHANGE_PLACE_CAP} places at once`)
@@ -148,13 +148,12 @@ export async function POST(request: NextRequest) {
           );
       }
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Database operation failed';
-      errors.push(errorMessage);
+      errors.push('Database operation failed');
       console.error(`Bulk ${action} operation failed:`, error);
       console.error('Error details:', {
         action,
         placeIds: uniquePlaceIds,
-        error: error instanceof Error ? error.stack : error
+        errorName: error instanceof Error ? error.name : 'Unknown error'
       });
     }
 
@@ -246,8 +245,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Bulk operation failed',
-        details: error instanceof Error ? error.stack : undefined,
+        message: 'Request failed',
         timestamp: new Date().toISOString(),
       },
       { status: 500 }

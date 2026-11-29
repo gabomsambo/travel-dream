@@ -93,11 +93,11 @@ async function rejectClosedSession(blobUrl: string) {
 }
 
 const RegisterSchema = z.object({
-  sessionId: z.string().min(1),
-  blobUrl: z.string().url(),
-  originalName: z.string().min(1),
+  sessionId: z.string().max(500).min(1),
+  blobUrl: z.string().max(500).url(),
+  originalName: z.string().max(500).min(1),
   fileSize: z.number().int().positive(),
-  mimeType: z.string().min(1),
+  mimeType: z.string().max(500).min(1),
 });
 
 export async function POST(request: NextRequest) {
@@ -355,7 +355,7 @@ export async function POST(request: NextRequest) {
     }
     console.error('[Mass Upload Register] Request failed');
     return NextResponse.json(
-      { status: 'error', message: error instanceof Error ? error.message : 'Failed to register upload', timestamp: new Date().toISOString() },
+      { status: 'error', message: 'Request failed', timestamp: new Date().toISOString() },
       { status: 500 }
     );
   }

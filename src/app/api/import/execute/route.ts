@@ -9,20 +9,20 @@ import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 export const runtime = 'nodejs';
 
 const ExecuteRequestSchema = z.object({
-  rows: z.array(z.array(z.string())),
+  rows: z.array(z.array(z.string().max(8192)).max(100)).max(5000),
   mappings: z.array(z.object({
-    sourceColumn: z.string(),
+    sourceColumn: z.string().max(500),
     sourceIndex: z.number(),
-    targetField: z.string().nullable(),
+    targetField: z.string().max(500).nullable(),
     confidence: z.number(),
-  })),
+  })).max(100),
   options: z.object({
     confidentMode: z.boolean(),
     targetStatus: z.enum(['inbox', 'library']),
-    collectionId: z.string().optional(),
+    collectionId: z.string().max(500).optional(),
     template: z.enum(['auto', 'travel-dreams', 'notion', 'airtable', 'google-sheets']),
   }),
-  confirmedRowIndices: z.array(z.number()).optional(),
+  confirmedRowIndices: z.array(z.number()).max(5000).optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -105,10 +105,13 @@ export async function POST(request: NextRequest) {
           row: row.rowNumber,
           error: row.errors.map(e => `${e.field}: ${e.message}`).join('; '),
         })),
-        ...createResult.failed.map(f => ({
-          row: placesToCreate[f.index]?.rowNumber || f.index + 2,
-          error: f.error,
-        })),
+        ...createResult.failed.map(f => {
+          console.error('[API /import/execute] Row import failed:', f.error);
+          return {
+            row: placesToCreate[f.index]?.rowNumber || f.index + 2,
+            error: 'Could not import this row',
+          };
+        }),
       ],
       placeIds: createResult.success.map(p => p.id),
     };
@@ -134,7 +137,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Failed to execute import',
+        message: 'Request failed',
       },
       { status: 500 }
     );

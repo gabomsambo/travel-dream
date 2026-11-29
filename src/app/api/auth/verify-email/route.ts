@@ -5,9 +5,9 @@ import { isBotRequest } from '@/lib/botid-guard';
 import { verifyCredentialsEmail } from '@/lib/email-verification';
 
 const VerificationSchema = z.object({
-  email: z.string().trim().email().max(254),
-  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-  password: z.string().min(1).max(128),
+  email: z.string().max(500).trim().email().max(254),
+  token: z.string().max(500).regex(/^[A-Za-z0-9_-]{43}$/),
+  password: z.string().max(500).min(1).max(128),
 });
 
 export async function POST(request: NextRequest) {

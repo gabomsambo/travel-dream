@@ -3,6 +3,7 @@ import { createReservation } from '@/lib/db-mutations';
 import { NotFoundError } from '@/lib/db-utils';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { z } from 'zod';
+import { httpUrlSchema } from '@/lib/http-url';
 
 export const runtime = 'nodejs';
 
@@ -12,16 +13,16 @@ const dropEmpty = (val: unknown) =>
     : val
 
 const ReservationSchema = z.preprocess(dropEmpty, z.object({
-  reservationDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format (YYYY-MM-DD)'),
-  reservationTime: z.string().optional(),
-  confirmationNumber: z.string().optional(),
+  reservationDate: z.string().max(500).regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format (YYYY-MM-DD)'),
+  reservationTime: z.string().max(500).optional(),
+  confirmationNumber: z.string().max(200).optional(),
   status: z.enum(['confirmed', 'pending', 'cancelled', 'completed']).optional(),
   partySize: z.number().int().positive().optional(),
-  bookingPlatform: z.string().optional(),
-  bookingUrl: z.string().url().optional(),
-  specialRequests: z.string().optional(),
-  totalCost: z.string().optional(),
-  notes: z.string().optional(),
+  bookingPlatform: z.string().max(100).optional(),
+  bookingUrl: httpUrlSchema.optional(),
+  specialRequests: z.string().max(1000).optional(),
+  totalCost: z.string().max(50).optional(),
+  notes: z.string().max(1000).optional(),
 }));
 
 export async function POST(
@@ -69,7 +70,7 @@ export async function POST(
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Failed to create reservation',
+        message: 'Request failed',
       },
       { status: 500 }
     );

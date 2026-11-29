@@ -47,7 +47,7 @@ export async function GET(
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Failed to fetch images',
+        message: 'Request failed',
       },
       { status: 500 }
     );

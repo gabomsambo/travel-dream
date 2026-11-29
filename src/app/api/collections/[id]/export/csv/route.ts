@@ -1,14 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCollectionById, getPlacesInCollection } from '@/lib/db-queries';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
-
-function escapeCSV(value: string | null | undefined): string {
-  const str = value || '';
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
+import { escapeCSV } from '@/lib/export-utils';
 
 export async function GET(
   request: NextRequest,
@@ -49,8 +42,8 @@ export async function GET(
       escapeCSV(place.city),
       escapeCSV(place.country),
       escapeCSV(place.kind),
-      place.coords?.lat?.toString() || '',
-      place.coords?.lon?.toString() || '',
+      escapeCSV(place.coords?.lat?.toString() || ''),
+      escapeCSV(place.coords?.lon?.toString() || ''),
       escapeCSV(place.tags?.join('; ')),
       escapeCSV(place.vibes?.join('; ')),
       escapeCSV(place.address),
@@ -77,7 +70,7 @@ export async function GET(
       {
         status: 'error',
         message: 'Failed to export CSV',
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: 'Request failed',
       },
       { status: 500 }
     );

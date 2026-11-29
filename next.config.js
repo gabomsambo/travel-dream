@@ -4,6 +4,7 @@ const withBundleAnalyzer = require('@next/bundle-analyzer')({
 // Proxies BotID's challenge script and verification calls through this origin
 // (sign-up and sign-in are protected in instrumentation-client.ts).
 const { withBotId } = require('botid/next/config')
+const { securityHeaderRules } = require('./src/lib/security-headers')
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -30,6 +31,9 @@ const nextConfig = {
       'bufferutil': 'commonjs bufferutil',
     });
     return config;
+  },
+  async headers() {
+    return securityHeaderRules();
   },
 }
 

@@ -351,8 +351,10 @@ sets `meta.processingStarted` (JSON boolean) and flips that session's `uploaded`
 `queued`. Register before Start inserts `uploaded`; Inbox maps `uploaded` to still reading, so a
 batch that never started must not stay there — leave paths cancel the session (and hand orphan
 blobs into the closed-session register) via `src/lib/unstarted-upload.ts`. New system-to-system
-endpoints authenticated with `CRON_SECRET` must be added to the bypass list in `src/middleware.ts`,
-or they get redirected to `/login` and silently never run.
+endpoints authenticated with `CRON_SECRET` must be added to `isCronSecretPath()` in
+`src/lib/middleware-paths.ts`, or they get redirected to `/login` and silently never run. That
+predicate is also the Origin-check exemption, so a cron/worker POST is not rejected for carrying a
+platform Origin.
 
 Gemini extraction is cached onto `sources.meta.massUpload` as soon as it is paid for, so a retry
 never re-charges the API (vision or text). Anything that adds an upstream call to this pipeline

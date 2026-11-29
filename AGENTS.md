@@ -215,8 +215,9 @@ Not every route is migrated. The unmigrated ones carry a per-file
 awkward; `grep -rl 'TODO(tenant-db)' src/app` is the remaining list. Adding a *new* exemption needs a
 comparable justification — the rule exists so route N+1 cannot quietly join that list. The shared
 mass-upload worker under `src/lib/mass-upload/` legitimately has no user context (it derives one from
-the row it claimed), and `api/auth/register` and the share-token lookup in `src/lib/phone-share-tokens.ts`
-run before there is a user; all of them keep the raw client.
+the row it claimed), and the registration helpers in `src/lib/email-verification.ts` and the
+share-token lookup in `src/lib/phone-share-tokens.ts` run before there is a user; all of them keep
+the raw client.
 
 **Owning a container is not owning the rows it names.** When a handler reads ids out of a row and
 then queries or mutates by those ids, the follow-up query must independently filter on the caller —

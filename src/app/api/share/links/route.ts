@@ -26,7 +26,7 @@ import { checkRateLimit, getClientIdentifier, rateLimitResponse } from '@/lib/ra
  */
 
 export const runtime = 'nodejs';
-// Same budget as POST /api/inbox/links: saving may read the TikTok page once.
+// Same budget as POST /api/inbox/links: saving may read a TikTok or Instagram page once.
 export const maxDuration = 60;
 
 const field = z.string().max(8_000).optional().nullable();

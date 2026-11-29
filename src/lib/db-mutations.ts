@@ -2520,7 +2520,8 @@ function metaCachingProcessingWork(
 /**
  * Persist work already paid for (Gemini extraction, thumbnail) onto the source
  * so a later retry reuses it instead of calling the API again.
- * Also stores a deferred TikTok page read so Inbox UI and retries share one truth.
+ * Also stores a deferred link page read (TikTok or Instagram) so Inbox UI and
+ * retries share one truth.
  */
 export async function cacheSourceProcessingWork(
   sourceId: string,

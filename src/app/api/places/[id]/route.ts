@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { getPlaceWithRelations } from '@/lib/db-queries';
 import { updatePlace, deletePlace } from '@/lib/db-mutations';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
-import { PLACE_KINDS } from '@/types/database';
+import { PLACE_KINDS, PlaceHoursSchema } from '@/types/database';
 import { websiteUrlSchema } from '@/lib/http-url';
 
 const emptyStringToNull = (maxLength?: number) => z.preprocess(
@@ -42,7 +42,7 @@ const PlaceUpdateSchema = z.object({
   website: websiteUrlSchema,
   phone: emptyStringToNull(50),
   email: emailOrEmpty,
-  hours: z.record(z.string().max(2048)).nullable().optional(),
+  hours: PlaceHoursSchema.nullable().optional(),
   visitStatus: z.enum(['not_visited', 'visited', 'planned']).optional(),
   priority: z.number().min(0).max(5).optional(),
   lastVisited: emptyStringToNull(),

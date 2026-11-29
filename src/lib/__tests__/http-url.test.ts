@@ -1,4 +1,4 @@
-import { httpUrlSchema, websiteUrlSchema } from '../http-url';
+import { httpUrlSchema, importWebsiteUrlSchema, websiteUrlSchema } from '../http-url';
 
 describe('httpUrlSchema', () => {
   it.each(['http://example.com/a', 'https://example.com/a'])('accepts %s', (url) => {
@@ -33,8 +33,29 @@ describe('websiteUrlSchema', () => {
     expect(websiteUrlSchema.parse(long)).toBe(long);
   });
 
+  it('rejects a website over the storage cap instead of nulling it', () => {
+    const tooLong = `https://example.com/${'a'.repeat(8192)}`;
+    expect(websiteUrlSchema.safeParse(tooLong).success).toBe(false);
+  });
+
   it('canonicalizes a bare host and nulls a non-http scheme', () => {
     expect(websiteUrlSchema.parse('cafe.example')).toBe('https://cafe.example/');
     expect(websiteUrlSchema.parse('javascript:alert(1)')).toBeNull();
+  });
+});
+
+describe('importWebsiteUrlSchema', () => {
+  it('reads a bare host as https', () => {
+    expect(importWebsiteUrlSchema.parse('cafe.example')).toBe('https://cafe.example/');
+  });
+
+  it('nulls a placeholder instead of failing the row', () => {
+    expect(importWebsiteUrlSchema.parse('N/A')).toBeNull();
+    expect(importWebsiteUrlSchema.parse('-')).toBeNull();
+  });
+
+  it('rejects an explicit non-http scheme', () => {
+    expect(importWebsiteUrlSchema.safeParse('javascript:alert(1)').success).toBe(false);
+    expect(importWebsiteUrlSchema.safeParse('ftp://example.com/file').success).toBe(false);
   });
 });

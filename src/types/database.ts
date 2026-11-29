@@ -112,16 +112,22 @@ export type PlaceWithRelations = Place & {
   collections: Collection[];
 };
 
+export const PlaceHoursSchema = z
+  .record(z.string().max(100), z.string().max(2048))
+  .refine((hours) => Object.keys(hours).length <= 100, {
+    message: 'Too many hours entries',
+  });
+
 export const DayBucketSchema = z.object({
-  id: z.string().min(1),
+  id: z.string().min(1).max(200),
   dayNumber: z.number().int().positive(),
-  placeIds: z.array(z.string()).max(50),
+  placeIds: z.array(z.string().max(200)).max(50),
   dayNote: z.string().max(1000).optional(),
   timeWindow: z.object({
     start: z.string().regex(/^\d{2}:\d{2}$/),
     end: z.string().regex(/^\d{2}:\d{2}$/)
   }).optional(),
-  lockedPlaceIds: z.array(z.string()).optional()
+  lockedPlaceIds: z.array(z.string().max(200)).max(500).optional()
 });
 
 export type DayBucket = z.infer<typeof DayBucketSchema>;

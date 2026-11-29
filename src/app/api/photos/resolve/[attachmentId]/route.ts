@@ -99,7 +99,7 @@ export async function GET(
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
     if (error instanceof SpendLimitError) {
-      return NextResponse.json({ error: 'Request failed' }, { status: error.code === 'limit' ? 429 : 503 });
+      return NextResponse.json({ error: error.message }, { status: error.code === 'limit' ? 429 : 503 });
     }
     console.error('[photos/resolve] error:', error);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });

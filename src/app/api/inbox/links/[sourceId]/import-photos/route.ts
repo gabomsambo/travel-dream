@@ -418,7 +418,7 @@ export async function POST(
     }
     if (isAuthError(error)) return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     if (error instanceof SpendLimitError) {
-      return NextResponse.json({ error: 'Request failed' }, { status: error.code === 'limit' ? 429 : 503 });
+      return NextResponse.json({ error: error.message }, { status: error.code === 'limit' ? 429 : 503 });
     }
     if (error instanceof PhotoImportError) {
       console.warn('[TikTok Photo Import] Failed:', error.message);

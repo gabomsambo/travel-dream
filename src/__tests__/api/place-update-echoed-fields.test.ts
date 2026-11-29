@@ -134,6 +134,24 @@ describe('PATCH /api/places/[id] accepts the place the editor echoes back', () =
     expect(place.companions).toEqual(['y'.repeat(150)]);
   });
 
+  it('keeps an already-stored http website longer than the link cap', async () => {
+    const longWebsite = `https://example.com/${'a'.repeat(3000)}`;
+    await seedStoredPlace({
+      website: longWebsite,
+      tags: [],
+      altNames: [],
+      companions: [],
+      hours: {},
+    });
+
+    const res = await patchPlace(echoedPayload(longWebsite));
+
+    expect(res.status).toBe(200);
+    const place = (res.body as { place: Record<string, unknown> }).place;
+    expect(place.website).toBe(longWebsite);
+    expect(place.notes).toBe('edited after the autosave');
+  });
+
   it('drops a non-http website from the echoed body without failing the rest of the save', async () => {
     const res = await patchPlace(echoedPayload('javascript:alert(1)'));
 

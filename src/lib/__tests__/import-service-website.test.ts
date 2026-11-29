@@ -27,6 +27,20 @@ describe('import website validation', () => {
     expect(valid).toHaveLength(2);
   });
 
+  it('reads a schemeless host as https like the place editor does', () => {
+    const { valid, invalid } = validateRows(
+      [
+        ['Place A', 'cafe.example'],
+        ['Place B', 'www.cafe.com'],
+      ],
+      mappings,
+    );
+
+    expect(invalid).toHaveLength(0);
+    expect(valid[0].mappedData.website).toBe('https://cafe.example/');
+    expect(valid[1].mappedData.website).toBe('https://www.cafe.com/');
+  });
+
   it('rejects non-http website schemes rather than persisting them', () => {
     const { valid, invalid } = validateRows(
       [

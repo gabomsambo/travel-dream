@@ -204,18 +204,23 @@ export function PlaceHero({
           <div className="min-w-0 w-full max-w-4xl sm:w-auto sm:flex-1 animate-in fade-in slide-in-from-bottom-2 duration-500">
             <div className="flex flex-wrap items-center gap-1.5">
               {editing && edit ? (
-                <select
-                  aria-label="Category"
-                  value={edit.draft.kind}
-                  onChange={(event) => edit.setField("kind", event.target.value)}
-                  className="rounded-full bg-black/35 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-white backdrop-blur-md"
-                >
-                  {PLACE_KINDS.map((kind) => (
-                    <option key={kind} value={kind}>
-                      {kindLabel(kind)}
-                    </option>
-                  ))}
-                </select>
+                <span className="relative inline-flex rounded-full focus-within:ring-2 focus-within:ring-white/70">
+                  <span className="rounded-full bg-black/35 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-white backdrop-blur-md">
+                    {kindLabel(edit.draft.kind)}
+                  </span>
+                  <select
+                    aria-label="Category"
+                    value={edit.draft.kind}
+                    onChange={(event) => edit.setField("kind", event.target.value)}
+                    className="absolute inset-0 h-full w-full cursor-pointer appearance-none rounded-full text-base opacity-0"
+                  >
+                    {PLACE_KINDS.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {kindLabel(kind)}
+                      </option>
+                    ))}
+                  </select>
+                </span>
               ) : (
                 <span className="rounded-full bg-black/35 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-white backdrop-blur-md">
                   {kindLabel(place.kind)}

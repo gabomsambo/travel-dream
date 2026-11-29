@@ -288,9 +288,10 @@ describe('TikTok private photo routes', () => {
 
     const { client } = require('@/db') as { client: { execute: (q: { sql: string; args: unknown[] }) => Promise<{ rows: Record<string, unknown>[] }> } };
     const rows = await client.execute({
-      sql: `SELECT meta FROM sources WHERE type = 'screenshot' AND user_id = ?`,
-      args: [ALICE.id],
+      sql: `SELECT meta FROM sources WHERE type = 'screenshot' AND user_id = ? AND uri LIKE ?`,
+      args: [ALICE.id, '%.private.blob.vercel-storage.com/%'],
     });
+    expect(rows.rows).toHaveLength(1);
     const meta = JSON.parse(String(rows.rows[0].meta)) as { tiktokPhotoImport?: { context?: string } };
     expect(meta.tiktokPhotoImport?.context).toContain('Ajuda botanical garden');
     expect(meta.tiktokPhotoImport?.context).toContain('#jeronimomonastery');

@@ -29,6 +29,7 @@ const LOGIN_PATH = /^\/accounts/i;
 const CHALLENGE_PATH = /^\/challenge/i;
 const LOGIN_TITLE_MARKER = /^(?:log\s*in|login|sign\s*up)\s*[•·|–—-]\s*instagram$/i;
 const GENERIC_ACCOUNT_TITLE = /^instagram\s*\(@instagram\)\s*[•·|–—-]\s*instagram\s+photos\s+and\s+videos$/i;
+const LOGIN_WORD = /^(?:log\s*in|login|sign\s*up)$/i;
 const CONTENT_HOSTS = new Set(['www.instagram.com', 'instagram.com']);
 const USER_AGENT = 'TravelDreamLinkPreview/1.0 (+https://tabidreams.com)';
 const REQUEST_HEADERS = {
@@ -344,7 +345,8 @@ function isLoginTitle(value: string): boolean {
 }
 
 function isGenericInstagramName(value: string): boolean {
-  return value.trim().toLowerCase() === 'instagram' || isLoginTitle(value);
+  const trimmed = value.trim();
+  return trimmed.toLowerCase() === 'instagram' || isLoginTitle(trimmed) || LOGIN_WORD.test(trimmed);
 }
 
 function authorHandleFrom(metadata: InstagramPreviewMetadata): string | undefined {
@@ -360,7 +362,7 @@ function authorHandleFrom(metadata: InstagramPreviewMetadata): string | undefine
 
 function authorNameFrom(metadata: InstagramPreviewMetadata): string | undefined {
   const twitter = nonEmpty(metadata.twitterTitle, 300);
-  if (twitter) {
+  if (twitter && !isGenericInstagramName(twitter)) {
     const name = twitter.replace(/\s*\(@[a-z\d._]{1,64}\)/i, '').replace(/\s*[•|–-]\s*Instagram.*$/i, '').trim();
     if (name && !isGenericInstagramName(name)) return name;
   }

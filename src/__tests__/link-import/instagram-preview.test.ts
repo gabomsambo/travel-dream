@@ -221,7 +221,7 @@ describe('Instagram preview provider', () => {
     expect(cache.get('POSTfixture1')).toEqual({ reason: 'blocked' });
   });
 
-  it.each(['login-og-title.html', 'login-twitter-title.html'])(
+  it.each(['login-og-title.html', 'login-twitter-title.html', 'login-twitter-login-title.html'])(
     'blocks a login document whose %s metadata would otherwise parse as details',
     async (fixture) => {
       const { provider, guardrails, cache } = setup(jest.fn(async () => response(html(fixture))));

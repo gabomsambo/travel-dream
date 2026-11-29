@@ -117,6 +117,28 @@ describe('POST /api/places/[id]/attachments/from-source', () => {
     expect(rows[0].uri).toBe('https://upload.wikimedia.org/wikipedia/commons/e/ee/X.jpg');
   });
 
+  it('accepts a Wikimedia result whose caption and URLs exceed the old 500-character cap', async () => {
+    const filename = 'a'.repeat(520);
+    const res = await post(FIXTURE.alicePlace, {
+      source: 'wikimedia',
+      sourceId: '43',
+      thumbnailUrl: `https://thumb.wikimedia.org/wikipedia/commons/thumb/${filename}.jpg/330px-${filename}.jpg`,
+      fullUrl: `https://upload.wikimedia.org/wikipedia/commons/${filename}.jpg`,
+      width: 800,
+      height: 600,
+      attribution: {
+        kind: 'wikimedia',
+        authorText: 'A'.repeat(600),
+        licenseShortName: 'CC BY-SA 4.0',
+        licenseUrl: `https://creativecommons.org/licenses/${filename}`,
+        descriptionUrl: `https://commons.wikimedia.org/wiki/File:${filename}.jpg`,
+      },
+      caption: 'C'.repeat(600),
+    });
+    expect(res.status).toBe(200);
+    expect(await photos(FIXTURE.alicePlace)).toHaveLength(1);
+  });
+
   it('rejects a Wikimedia photo hosted elsewhere', async () => {
     const res = await post(FIXTURE.alicePlace, {
       source: 'wikimedia',

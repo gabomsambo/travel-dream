@@ -34,10 +34,26 @@ const validBody = {
 
 describe('POST /api/import/execute input and error handling', () => {
   it('rejects oversized imported cell strings before executing the import', async () => {
-    const response = await POST(request({ ...validBody, rows: [['x'.repeat(501)]] }));
+    const response = await POST(request({ ...validBody, rows: [['x'.repeat(2049)]] }));
 
     expect(response.status).toBe(400);
     expect(batchCreatePlaces).not.toHaveBeenCalled();
+  });
+
+  it('accepts cell strings longer than the old 500-character cap', async () => {
+    (validateRows as jest.Mock).mockReturnValueOnce({ valid: [{}], invalid: [] });
+    (preparePlacesForImport as jest.Mock).mockReturnValueOnce([
+      { data: {}, rowNumber: 2, toLibrary: false },
+    ]);
+    (batchCreatePlaces as jest.Mock).mockResolvedValueOnce({
+      success: [{ id: 'plc_1' }],
+      failed: [],
+    });
+
+    const response = await POST(request({ ...validBody, rows: [['x'.repeat(600)]] }));
+
+    expect(response.status).toBe(200);
+    expect(validateRows).toHaveBeenCalledWith([['x'.repeat(600)]], expect.anything());
   });
 
   it('returns a generic error when import persistence fails', async () => {

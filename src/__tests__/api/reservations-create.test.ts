@@ -67,6 +67,19 @@ describe('POST /api/places/[id]/reservations', () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
+  it('accepts notes and special requests longer than the old 500-character cap', async () => {
+    const notes = 'n'.repeat(600);
+    const specialRequests = 'r'.repeat(600);
+
+    const response = await post({ reservationDate: '2026-11-18', notes, specialRequests });
+
+    expect(response.status).toBe(200);
+    expect(mockCreate).toHaveBeenCalledWith(
+      { placeId: 'plc_1', reservationDate: '2026-11-18', notes, specialRequests },
+      'user_1',
+    );
+  });
+
   it('returns 404 for a place the caller does not own without creating anything', async () => {
     mockCreate.mockRejectedValue(new NotFoundError('Place plc_1 not found or unauthorized'));
 

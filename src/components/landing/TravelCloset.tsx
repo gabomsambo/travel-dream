@@ -78,7 +78,7 @@ export default function TravelCloset() {
                         <span className="w-8 h-[2px] bg-landing-accent"></span>
                         <span className="text-landing-accent font-bold tracking-widest uppercase text-sm">The Experience</span>
                     </div>
-                    <h2 className="font-heading text-5xl md:text-7xl font-extrabold text-landing-primary leading-[1.1]">
+                    <h2 className="font-heading text-4xl md:text-7xl font-extrabold text-landing-primary leading-[1.1]">
                         A walk-in closet <br />
                         <span className="text-transparent bg-clip-text bg-gradient-to-r from-landing-teal to-landing-accent">for your dreams.</span>
                     </h2>

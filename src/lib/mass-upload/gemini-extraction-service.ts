@@ -18,7 +18,7 @@ const GeminiResponseSchema = z.preprocess(
   (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {}),
   z.object({
     places: z.preprocess(
-      (value) => (Array.isArray(value) ? value : []),
+      (value) => (Array.isArray(value) ? value.slice(0, MAX_EXTRACTED_PLACES) : []),
       z.array(z.unknown()).max(MAX_RESPONSE_PLACES)
     ),
     imageContext: z.unknown().optional(),

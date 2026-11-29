@@ -7,8 +7,8 @@ import { DayBucketSchema } from '@/types/database';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 
 const UpdateDaysSchema = z.object({
-  dayBuckets: DayBucketSchema.array(),
-  unscheduledPlaceIds: z.array(z.string().max(200)).max(500),
+  dayBuckets: DayBucketSchema.array().max(5000),
+  unscheduledPlaceIds: z.array(z.string().max(200)).max(5000),
 });
 
 export async function GET(

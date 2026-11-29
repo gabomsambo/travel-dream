@@ -9,8 +9,17 @@ describe('httpUrlSchema', () => {
     expect(httpUrlSchema.parse('cafe.example')).toBe('https://cafe.example/');
   });
 
+  it('keeps a dotted host with a port instead of reading it as a scheme', () => {
+    expect(httpUrlSchema.parse('cafe.example:8080/menu')).toBe('https://cafe.example:8080/menu');
+  });
+
   it.each(['javascript:alert(1)', 'data:text/html,hi', 'ftp://example.com', 'not a URL'])('rejects %s', (url) => {
     expect(httpUrlSchema.safeParse(url).success).toBe(false);
+  });
+
+  it.each(['N/A', 'none', '-', 'localhost'])('does not turn %s into a URL', (value) => {
+    expect(httpUrlSchema.safeParse(value).success).toBe(false);
+    expect(websiteUrlSchema.parse(value)).toBeNull();
   });
 
   it('rejects URLs longer than the input cap', () => {

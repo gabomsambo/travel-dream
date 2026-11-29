@@ -1,6 +1,22 @@
+import { isCountryName } from '@/lib/explore/geo';
 import type { CanonicalSocialLink, LinkDetails } from '@/types/link-import';
 
 const MAX_EXTRACTION_CONTEXT = 10_000;
+const HASHTAG = /#[\p{L}\p{N}_]+/gu;
+
+/** Whether a hashtag token names a country, so it is discovery metadata rather than a place. */
+export function isCountryHashtag(tag: string): boolean {
+  const name = tag.replace(/^#/, '').replace(/_/g, ' ').trim().toLowerCase();
+  return name.length > 0 && isCountryName(name);
+}
+
+/** Drop country hashtags (#mexico) while keeping the rest of the caption. */
+export function withoutCountryHashtags(value: string | undefined): string | undefined {
+  return value
+    ?.replace(HASHTAG, (tag) => (isCountryHashtag(tag) ? '' : tag))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 /** Build the exact text fed to the social-link text extractor. */
 export function extractionContext(
@@ -8,11 +24,10 @@ export function extractionContext(
   caption: string | undefined,
   details: LinkDetails | undefined,
 ): string {
-  // Hashtags are discovery metadata, not named place evidence. Remove them
-  // from both page and pasted captions so #mexico cannot resolve to Mexico City.
-  const withoutHashtags = (value: string | undefined) => value?.replace(/#[\p{L}\p{N}_]+/gu, '').replace(/\s+/g, ' ').trim();
-  const pastedCaption = withoutHashtags(caption);
-  const postCaption = withoutHashtags(details?.caption);
+  const pastedCaption = withoutCountryHashtags(caption);
+  const postCaption = withoutCountryHashtags(details?.caption);
+  const postTitle = withoutCountryHashtags(details?.title);
+  const hashtags = (details?.hashtags ?? []).filter((tag) => !isCountryHashtag(`#${tag}`));
   const lines = [
     `Social link: ${link.canonicalUrl}`,
     `Platform: ${link.platform}; content type: ${link.kind}`,
@@ -24,7 +39,8 @@ export function extractionContext(
     link.handle ? `Creator handle: @${link.handle}` : '',
     details?.authorHandle && details.authorHandle !== link.handle ? `Creator handle: @${details.authorHandle}` : '',
     details?.author && details.author !== `@${link.handle}` ? `Creator: ${details.author}` : '',
-    details?.title ? `Post title: ${details.title}` : '',
+    postTitle ? `Post title: ${postTitle}` : '',
+    hashtags.length ? `Hashtags: ${hashtags.map((tag) => `#${tag}`).join(' ')}` : '',
     postCaption && postCaption !== pastedCaption ? `Post caption:\n${postCaption}` : '',
     pastedCaption ? `Pasted caption:\n${pastedCaption}` : '',
   ].filter(Boolean);

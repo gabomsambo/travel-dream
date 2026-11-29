@@ -27,6 +27,7 @@ export interface InboxLinkItem {
   photoImportRequestedAt?: string | null;
   photoImportCount?: number;
   photoReadCompleted: number;
+  photoReadFailed: number;
   photoReadTotal: number;
   photoImportRemoved: boolean;
   photoSourceIds: string[];
@@ -128,7 +129,8 @@ export async function getInboxLinkItems(userId: string): Promise<InboxLinkItem[]
       photoImportStatus: importState?.status ?? null,
       photoImportRequestedAt: importState?.requestedAt ?? null,
       photoImportCount: photoSourceIds.length > 0 ? existingPhotoSourceIds.length : importState?.count ?? 0,
-      photoReadCompleted: existingPhotoSourceIds.filter((id) => ['completed', 'failed'].includes(photoStatus.get(id) ?? '')).length,
+      photoReadCompleted: existingPhotoSourceIds.filter((id) => photoStatus.get(id) === 'completed').length,
+      photoReadFailed: existingPhotoSourceIds.filter((id) => photoStatus.get(id) === 'failed').length,
       photoReadTotal: existingPhotoSourceIds.length,
       photoImportRemoved: Boolean(photoSourceIds.length > 0 && existingPhotoSourceIds.length === 0),
       photoSourceIds: existingPhotoSourceIds,

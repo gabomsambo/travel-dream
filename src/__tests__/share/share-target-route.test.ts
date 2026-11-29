@@ -64,10 +64,12 @@ async function open(
   query: Record<string, string>,
   secFetchSite: string | null = 'none',
   secFetchMode?: string,
+  referer?: string,
 ) {
   const url = `https://tabi.test/share-target?${new URLSearchParams(query).toString()}`;
   const headers: Record<string, string> = secFetchSite === null ? {} : { 'sec-fetch-site': secFetchSite };
   if (secFetchMode) headers['sec-fetch-mode'] = secFetchMode;
+  if (referer) headers.referer = referer;
   return answer(await route().GET(makeRequest(url, { headers })));
 }
 
@@ -147,14 +149,19 @@ describe('GET /share-target', () => {
     expect(await aliceLinkCount()).toBe(before);
   });
 
-  it('does not save on the same-origin GET that a password login returns to', async () => {
+  it('does not save on the same-origin document navigation that login returns to', async () => {
     (getCurrentUser as jest.Mock).mockResolvedValueOnce(null);
     const signedOut = await openInstalled({ text: `see ${POST_URL}` });
     expect(signedOut.location?.pathname).toBe('/login');
 
     (getCurrentUser as jest.Mock).mockResolvedValue(ALICE);
     const before = await aliceLinkCount();
-    const res = await open({ src: 'pwa', text: `see ${POST_URL}` }, 'same-origin');
+    const res = await open(
+      { src: 'pwa', text: `see ${POST_URL}` },
+      'same-origin',
+      'navigate',
+      `https://tabi.test${signedOut.location?.pathname}${signedOut.location?.search ?? ''}`,
+    );
     expect(res.status).toBe(303);
     expect(res.location?.pathname).toBe('/share-target/confirm');
     expect(res.location?.searchParams.get('url')).toBe(POST_URL);

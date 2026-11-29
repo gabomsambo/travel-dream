@@ -369,6 +369,7 @@ function LinkItemsSection({ items, highlightId }: { items: InboxLinkItem[]; high
                   requestedAt={item.photoImportRequestedAt ?? null}
                   count={item.photoImportCount}
                   readCompleted={item.photoReadCompleted}
+                  readFailed={item.photoReadFailed}
                   readTotal={item.photoReadTotal}
                   removed={item.photoImportRemoved}
                 />

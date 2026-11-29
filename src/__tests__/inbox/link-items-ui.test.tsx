@@ -17,6 +17,7 @@ const noContextLink: InboxLinkItem = {
   hasHelpfulContext: false,
   resolutionStatus: 'unresolved',
   photoReadCompleted: 0,
+  photoReadFailed: 0,
   photoReadTotal: 0,
   photoImportRemoved: false,
   photoSourceIds: [],
@@ -144,8 +145,27 @@ it('reports when imported photos were removed from the saved link', () => {
     photoImportCount: 0,
   };
   render(<InboxScreen model={model} linkItems={[carousel]} />);
-  expect(screen.getByText('Imported photos removed.')).toBeInTheDocument();
+  expect(screen.getByText('Imported photos removed from your Inbox. Places keep any photos already added to them.')).toBeInTheDocument();
   expect(screen.queryByText('0 photos imported and queued to read.')).not.toBeInTheDocument();
+});
+
+it('reports photos that failed to read as not attached, not as read', () => {
+  const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
+  const carousel: InboxLinkItem = {
+    ...noContextLink,
+    kind: 'tiktok-video',
+    contentKind: 'photo',
+    resolutionStatus: 'not-needed',
+    photoImportStatus: 'imported',
+    photoImportCount: 2,
+    photoSourceIds: ['photo-1', 'photo-2'],
+    photoReadTotal: 2,
+    photoReadFailed: 2,
+  };
+  render(<InboxScreen model={model} linkItems={[carousel]} />);
+
+  expect(screen.getByRole('status')).toHaveTextContent('2 photos could not be read and were not attached to any place.');
+  expect(screen.queryByText('Photos read. They are attached to the places found in this TikTok post.')).not.toBeInTheDocument();
 });
 
 it('highlights the link that was just shared and says it was saved', () => {

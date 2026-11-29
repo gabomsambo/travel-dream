@@ -14,7 +14,7 @@ export function InboxLinkControls({ sourceId, photoSourceIds = [] }: { sourceId:
     try {
       for (const id of ids) {
         const response = await fetch(`/api/sources/${encodeURIComponent(id)}`, { method: 'DELETE' })
-        if (!response.ok) throw new Error('Could not remove this item. Try again.')
+        if (!response.ok && response.status !== 404) throw new Error('Could not remove this item. Try again.')
       }
       router.refresh()
     } catch (cause) {
@@ -29,7 +29,7 @@ export function InboxLinkControls({ sourceId, photoSourceIds = [] }: { sourceId:
       <button
         type="button"
         disabled={working}
-        onClick={() => void remove([sourceId, ...photoSourceIds])}
+        onClick={() => void remove([...photoSourceIds, sourceId])}
         className="min-h-10 text-sm font-medium text-muted-foreground underline underline-offset-2 disabled:opacity-60"
       >
         {photoSourceIds.length > 0 ? 'Remove link and imported photos' : 'Remove link'}

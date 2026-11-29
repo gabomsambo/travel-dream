@@ -108,8 +108,9 @@ function screenshotUri(source: { type: string; uri: string } | null | undefined)
   return source.uri || null
 }
 
-function nameFromSourceMeta(meta: { uploadInfo?: { originalName?: string; filename?: string }; filename?: string } | null): string | null {
+function nameFromSourceMeta(meta: { title?: string; tiktokPhotoImport?: { postUrl?: string }; uploadInfo?: { originalName?: string; filename?: string }; filename?: string } | null): string | null {
   if (!meta) return null
+  if (meta.tiktokPhotoImport?.postUrl && meta.title?.trim()) return meta.title
   return meta.uploadInfo?.originalName ?? meta.uploadInfo?.filename ?? meta.filename ?? null
 }
 

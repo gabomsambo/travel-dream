@@ -259,6 +259,34 @@ describe('TikTok private photo routes', () => {
     expect(allUsers.rows.every((row) => row.user_id === ALICE.id)).toBe(true);
   });
 
+  it('does not store a country hashtag in the slide context sent to the image reader', async () => {
+    await insertLinkSource('src_alice_link', ALICE.id, ALICE_TIKTOK_LINK, 'alicecreator', '7694185850497666335');
+    (tiktokPageProvider.getDetails as jest.Mock).mockResolvedValue({
+      details: {
+        title: 'Ajuda garden walk',
+        authorHandle: 'alicecreator',
+        contentKind: 'photo',
+        caption: 'Ajuda botanical garden #mexico #jeronimomonastery',
+      },
+      transient: { imageRefs: [{ url: 'https://p16-sign.tiktokcdn.com/photo.jpg?x-expires=1900000000', expiresAt: 1_900_000_000_000 }] },
+    });
+
+    const response = await importPhotos(new NextRequest('https://tabidreams.com/api/inbox/links/src_alice_link/import-photos', { method: 'POST' }) as never, {
+      params: Promise.resolve({ sourceId: 'src_alice_link' }),
+    });
+    expect(response.status).toBe(200);
+
+    const { client } = require('@/db') as { client: { execute: (q: { sql: string; args: unknown[] }) => Promise<{ rows: Record<string, unknown>[] }> } };
+    const rows = await client.execute({
+      sql: `SELECT meta FROM sources WHERE type = 'screenshot' AND user_id = ?`,
+      args: [ALICE.id],
+    });
+    const meta = JSON.parse(String(rows.rows[0].meta)) as { tiktokPhotoImport?: { context?: string } };
+    expect(meta.tiktokPhotoImport?.context).toContain('Ajuda botanical garden');
+    expect(meta.tiktokPhotoImport?.context).toContain('#jeronimomonastery');
+    expect(meta.tiktokPhotoImport?.context).not.toContain('mexico');
+  });
+
   it('imports a carousel from a photo post saved under its video URL', async () => {
     await insertLinkSource(
       'src_alice_video_link',

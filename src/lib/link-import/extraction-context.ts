@@ -1,4 +1,4 @@
-import { isCountryName } from '@/lib/explore/geo';
+import { isCountryName } from '@/lib/link-import/country-names';
 import type { CanonicalSocialLink, LinkDetails } from '@/types/link-import';
 
 const MAX_EXTRACTION_CONTEXT = 10_000;

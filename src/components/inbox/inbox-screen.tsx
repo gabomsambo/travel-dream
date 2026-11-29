@@ -365,28 +365,17 @@ function LinkItemsSection({ items, highlightId }: { items: InboxLinkItem[]; high
                 <p className="mt-1 text-sm text-muted-foreground">{item.platform === 'tiktok' ? 'We read TikTok captions automatically. Add photos from your gallery if they show more places.' : 'Add a caption or photos from your gallery to help find places.'}</p>
               )}
               {item.contentKind === 'photo' && (
-                !item.photoImportStatus && placeSetPending ? (
-                  <div className="mt-3">
-                    <button
-                      type="button"
-                      disabled
-                      className="inline-flex min-h-10 items-center rounded-lg border border-border px-3 text-sm font-semibold text-primary disabled:cursor-wait disabled:opacity-60"
-                    >
-                      Still reading this post…
-                    </button>
-                  </div>
-                ) : (
-                  <TikTokPhotoImportButton
-                    sourceId={item.id}
-                    status={item.photoImportStatus ?? null}
-                    requestedAt={item.photoImportRequestedAt ?? null}
-                    count={item.photoImportCount}
-                    readCompleted={item.photoReadCompleted}
-                    readFailed={item.photoReadFailed}
-                    readTotal={item.photoReadTotal}
-                    removed={item.photoImportRemoved}
-                  />
-                )
+                <TikTokPhotoImportButton
+                  sourceId={item.id}
+                  status={item.photoImportStatus ?? null}
+                  requestedAt={item.photoImportRequestedAt ?? null}
+                  count={item.photoImportCount}
+                  readCompleted={item.photoReadCompleted}
+                  readFailed={item.photoReadFailed}
+                  readTotal={item.photoReadTotal}
+                  removed={item.photoImportRemoved}
+                  placeSetPending={placeSetPending}
+                />
               )}
               {item.resolutionStatus === 'unresolved' && (
                 <p className="mt-1 text-xs text-muted-foreground">This short link could not be expanded, but it is saved.</p>

@@ -56,6 +56,21 @@ it('keeps a place hashtag that is not a country', () => {
   expect(context).toContain('Pasted caption:\nsunset #jeronimomonastery');
 });
 
+it('drops country hashtags that are not in the Explore flag map', () => {
+  const parsed = parseSocialLink('https://www.tiktok.com/@creator/video/7694185850497666335');
+  if (!parsed.supported) throw new Error('Invalid fixture link');
+  const context = extractionContext(parsed.link, 'Albanian riviera #albania', {
+    caption: 'Lakes and saunas #finland #saudiarabia #newzealand',
+    hashtags: ['albania', 'finland', 'saudiarabia', 'newzealand', 'riviera'],
+  });
+  expect(context).toContain('Pasted caption:\nAlbanian riviera');
+  expect(context).toContain('Post caption:\nLakes and saunas');
+  expect(context).toContain('Hashtags: #riviera');
+  for (const country of ['albania', 'finland', 'saudiarabia', 'newzealand']) {
+    expect(context.toLowerCase()).not.toContain(`#${country}`);
+  }
+});
+
 it('does not repeat a caption that is both the page caption and the pasted one', () => {
   const parsed = parseSocialLink('https://www.tiktok.com/@creator/video/7694185850497666335');
   if (!parsed.supported) throw new Error('Invalid fixture link');

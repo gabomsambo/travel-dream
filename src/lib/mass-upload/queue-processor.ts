@@ -500,14 +500,7 @@ async function runPipeline(
   const tagged = meta.link?.details;
   if (tagged?.placeName) {
     const taggedName = tagged.placeName.trim().toLocaleLowerCase();
-    let poi = enrichedPlaces.find((place) => place.name.trim().toLocaleLowerCase() === taggedName);
-    if (!poi) {
-      const candidate = extraction?.places.find((place) => place.name.trim().toLocaleLowerCase() === taggedName);
-      if (candidate) {
-        poi = { ...candidate, coords: null, googlePlaceId: null, address: tagged.placeAddress ?? null };
-        enrichedPlaces.push(poi);
-      }
-    }
+    const poi = enrichedPlaces.find((place) => place.name.trim().toLocaleLowerCase() === taggedName);
     if (poi) {
       if (tagged.placeAddress) poi.address = tagged.placeAddress;
       if (tagged.placeCity) poi.city = tagged.placeCity;

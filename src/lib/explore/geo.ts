@@ -39,11 +39,6 @@ const ISO: Record<string, string> = {
   uruguay: 'UY', vietnam: 'VN', 'viet nam': 'VN',
 };
 
-/** Whether a trimmed name is one of the country names the pipeline stores. */
-export function isCountryName(name: string): boolean {
-  return Object.prototype.hasOwnProperty.call(ISO, name.trim().toLowerCase());
-}
-
 export function flagFor(country: string | null | undefined): string {
   const code = country ? ISO[country.trim().toLowerCase()] : undefined;
   if (!code) return '';

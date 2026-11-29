@@ -13,6 +13,7 @@ export function TikTokPhotoImportButton({
   readFailed = 0,
   readTotal = 0,
   removed = false,
+  placeSetPending = false,
 }: {
   sourceId: string
   status: 'importing' | 'imported' | 'failed' | null
@@ -22,6 +23,7 @@ export function TikTokPhotoImportButton({
   readFailed?: number
   readTotal?: number
   removed?: boolean
+  placeSetPending?: boolean
 }) {
   const router = useRouter()
   const [pending, setPending] = useState(false)
@@ -75,6 +77,20 @@ export function TikTokPhotoImportButton({
           : readFailed > 0
             ? <p role="status">{`${readFailed} ${readFailed === 1 ? 'photo' : 'photos'} could not be read and ${readFailed === 1 ? 'was' : 'were'} not attached to any place.`}</p>
             : <p>Photos read. They are attached to the places found in this TikTok post.</p>}
+      </div>
+    )
+  }
+
+  if (placeSetPending && !importing) {
+    return (
+      <div className="mt-3">
+        <button
+          type="button"
+          disabled
+          className="inline-flex min-h-10 items-center rounded-lg border border-border px-3 text-sm font-semibold text-primary disabled:cursor-wait disabled:opacity-60"
+        >
+          Still reading this post…
+        </button>
       </div>
     )
   }

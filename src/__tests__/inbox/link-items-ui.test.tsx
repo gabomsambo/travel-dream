@@ -103,6 +103,59 @@ it('keeps showing an existing import while the post is re-read', () => {
   expect(screen.queryByRole('button', { name: 'Still reading this post…' })).not.toBeInTheDocument();
 });
 
+it('keeps the photo import gated while a re-read follows a failed import', () => {
+  const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
+  const failed: InboxLinkItem = {
+    ...noContextLink,
+    id: 'src_link_failed_again',
+    kind: 'tiktok-video',
+    contentKind: 'photo',
+    resolutionStatus: 'not-needed',
+    processingStatus: 'queued',
+    photoImportStatus: 'failed',
+  };
+  render(<InboxScreen model={model} linkItems={[failed]} />);
+
+  expect(screen.getByRole('button', { name: 'Still reading this post…' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Import photos to find places' })).not.toBeInTheDocument();
+});
+
+it('keeps the photo import gated while a re-read follows a stale import', () => {
+  const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
+  const stale: InboxLinkItem = {
+    ...noContextLink,
+    id: 'src_link_stale_again',
+    kind: 'tiktok-video',
+    contentKind: 'photo',
+    resolutionStatus: 'not-needed',
+    processingStatus: 'stalled',
+    photoImportStatus: 'importing',
+    photoImportRequestedAt: new Date(Date.now() - 11 * 60_000).toISOString(),
+  };
+  render(<InboxScreen model={model} linkItems={[stale]} />);
+
+  expect(screen.getByRole('button', { name: 'Still reading this post…' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Import photos to find places' })).not.toBeInTheDocument();
+});
+
+it('still reports an already imported photo set while the post is re-read', () => {
+  const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
+  const imported: InboxLinkItem = {
+    ...noContextLink,
+    id: 'src_link_imported_again',
+    kind: 'tiktok-video',
+    contentKind: 'photo',
+    resolutionStatus: 'not-needed',
+    processingStatus: 'queued',
+    photoImportStatus: 'imported',
+    photoImportCount: 2,
+  };
+  render(<InboxScreen model={model} linkItems={[imported]} />);
+
+  expect(screen.getByText('2 photos imported and queued to read.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Still reading this post…' })).not.toBeInTheDocument();
+});
+
 it('shows existing Library places linked from a saved social link', () => {
   const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
   const linked: InboxLinkItem = {

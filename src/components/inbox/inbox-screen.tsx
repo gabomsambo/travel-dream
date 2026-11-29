@@ -529,7 +529,7 @@ export function InboxScreen({
   const sub = model.view === 'home' && model.hero.kind === 'review' ? model.hero.sub : undefined
   return (
     <div className="mx-auto max-w-[1080px] pb-24 md:pb-8">
-      <InboxLiveRefresh active={model.live || linkItems.some((item) => ['queued', 'uploaded', 'extracting', 'enriching'].includes(item.processingStatus))} />
+      <InboxLiveRefresh active={model.live || linkItems.some((item) => isLinkPlaceSetPending(item.processingStatus))} />
       <ReviewEnterKey href={model.enterHref} />
       {model.view === 'detail' ? <DetailView model={model} /> : <HomeView model={model} linkItems={linkItems} highlightLinkId={highlightLinkId} shareNotice={shareNotice} />}
       <Dock dock={dock} sub={sub} />

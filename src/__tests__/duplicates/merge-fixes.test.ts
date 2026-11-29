@@ -576,6 +576,69 @@ describe('duplicate merge fixes', () => {
     )).toBe(0);
   });
 
+  it('attaches a carousel slide to the merge survivor of its frozen known place', async () => {
+    const { mergeLogs } = require('@/db/schema') as typeof import('@/db/schema');
+    const database = await db();
+
+    await insertPlace({
+      id: 'plc_carousel_survivor',
+      name: 'Keep Me',
+      kind: 'attraction',
+      status: 'library',
+      city: 'Lisbon',
+      country: 'Portugal',
+    });
+    await insertPlace({
+      id: 'plc_carousel_archived',
+      name: 'Absorb Me',
+      kind: 'attraction',
+      status: 'archived',
+      city: 'Lisbon',
+      country: 'Portugal',
+    });
+    await database.insert(mergeLogs).values({
+      id: 'mrg_carousel_redirect',
+      targetId: 'plc_carousel_survivor',
+      sourceIds: ['plc_carousel_archived'],
+      confidence: 0.9,
+      performedBy: 'user',
+      undone: false,
+    });
+    const photoUri = 'https://travel-dream.private.blob.vercel-storage.com/tiktok-imports/alice/1.jpg';
+    await client().execute({
+      sql: `INSERT INTO sources (id, user_id, type, uri, processing_status, meta, created_at, updated_at)
+            VALUES (?, ?, 'screenshot', ?, 'queued', ?, ?, ?)`,
+      args: [
+        'src_carousel_slide',
+        ALICE.id,
+        photoUri,
+        JSON.stringify({
+          uploadInfo: { originalName: 'slide.jpg', mimeType: 'image/jpeg' },
+          tiktokPhotoImport: {
+            postId: '7694185850497666335',
+            postUrl: 'https://www.tiktok.com/@alicecreator/photo/7694185850497666335',
+            handle: 'alicecreator',
+            index: 0,
+            knownPlaceIds: ['plc_carousel_archived'],
+          },
+        }),
+        now,
+        now,
+      ],
+    });
+
+    await createPlacesFromPipeline([], 'src_carousel_slide', ALICE.id);
+
+    expect(await readCell(
+      'SELECT place_id FROM sources_to_places WHERE source_id = ?',
+      ['src_carousel_slide']
+    )).toBe('plc_carousel_survivor');
+    expect(await readCell(
+      'SELECT place_id FROM attachments WHERE uri = ?',
+      [photoUri]
+    )).toBe('plc_carousel_survivor');
+  });
+
   it('still links an archived place that was not merged away', async () => {
     await insertPlace({
       id: 'plc_old_archive',

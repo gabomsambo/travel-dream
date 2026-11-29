@@ -447,7 +447,6 @@ async function runPipeline(
       // Keep the same paid-work salvage and lease cache used by screenshot OCR.
       inFlight.extraction = { promise: pending };
       extraction = await withAbort(pending, signal);
-      extraction = withTikTokTaggedPlace(extraction, meta.link?.platform === 'tiktok' ? meta.link.details : undefined);
       inFlight.extraction = undefined;
       await cacheSourceProcessingWork(source.id, leaseId, { extraction });
     }

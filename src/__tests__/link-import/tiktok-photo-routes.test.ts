@@ -39,6 +39,7 @@ import { put, get, del } from '@vercel/blob';
 import { createTikTokPageProvider, tiktokPageProvider } from '@/lib/link-import/providers/tiktok-page';
 import type { TikTokCacheEntry, TikTokGuardrails } from '@/lib/link-import/tiktok-guardrails';
 import { POST as importPhotos } from '@/app/api/inbox/links/[sourceId]/import-photos/route';
+import { DELETE as deleteSource } from '@/app/api/sources/[id]/route';
 import { GET as privatePhoto } from '@/app/api/photos/private/route';
 
 const ALICE_TIKTOK_LINK = 'https://www.tiktok.com/@alicecreator/photo/7694185850497666335';
@@ -574,6 +575,40 @@ describe('TikTok private photo routes', () => {
     const retried = await tap();
     expect(retried.status).toBe(200);
     expect(put).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a link import photos again after the imported ones are removed', async () => {
+    await insertLinkSource('src_alice_link', ALICE.id, ALICE_TIKTOK_LINK, 'alicecreator', '7694185850497666335');
+    const { client } = require('@/db') as { client: { execute: (q: { sql: string; args: unknown[] }) => Promise<{ rows: Record<string, unknown>[] }> } };
+    const tapImport = () => importPhotos(new NextRequest('https://tabidreams.com/api/inbox/links/src_alice_link/import-photos', { method: 'POST' }) as never, {
+      params: Promise.resolve({ sourceId: 'src_alice_link' }),
+    });
+
+    const first = await tapImport();
+    expect(first.status).toBe(200);
+    const firstPayload = await first.json() as { sourceIds: string[] };
+    expect(firstPayload.sourceIds).toHaveLength(1);
+
+    const importedParent = await client.execute({ sql: 'SELECT meta FROM sources WHERE id = ?', args: ['src_alice_link'] });
+    expect(JSON.parse(String(importedParent.rows[0].meta)).link.tiktokPhotoImport.status).toBe('imported');
+
+    for (const photoId of firstPayload.sourceIds) {
+      const removed = await deleteSource(
+        new NextRequest(`https://tabidreams.com/api/sources/${photoId}`, { method: 'DELETE' }) as never,
+        { params: Promise.resolve({ id: photoId }) },
+      );
+      expect(removed.status).toBe(200);
+    }
+
+    const removedParent = await client.execute({ sql: 'SELECT meta FROM sources WHERE id = ?', args: ['src_alice_link'] });
+    expect(JSON.parse(String(removedParent.rows[0].meta)).link.tiktokPhotoImport).toBeUndefined();
+
+    const second = await tapImport();
+    expect(second.status).toBe(200);
+    const secondPayload = await second.json() as { sourceIds: string[]; alreadyImported?: boolean };
+    expect(secondPayload.alreadyImported).toBeUndefined();
+    expect(secondPayload.sourceIds).toHaveLength(1);
+    expect(put).toHaveBeenCalledTimes(2);
   });
 
   it('rejects an untrusted image host before downloading or storing bytes', async () => {

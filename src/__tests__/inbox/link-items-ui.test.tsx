@@ -5,6 +5,20 @@ import { InboxScreen } from '@/components/inbox/inbox-screen';
 import { buildInboxScreen } from '@/lib/inbox-page-model';
 import type { InboxLinkItem } from '@/lib/inbox-link-items';
 
+const mockRefresh = jest.fn();
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({
+    push: jest.fn(),
+    replace: jest.fn(),
+    prefetch: jest.fn(),
+    back: jest.fn(),
+    forward: jest.fn(),
+    refresh: mockRefresh,
+  }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '',
+}));
+
 const noContextLink: InboxLinkItem = {
   id: 'src_link_1',
   url: 'https://www.tiktok.com/t/ZPLaXhYUP/',
@@ -84,6 +98,33 @@ it('keeps the photo import gated while the post is stalled and waiting for its r
   expect(screen.queryByText('Reading the link and its saved text.')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Import photos to find places' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Still reading this post…' })).toBeDisabled();
+});
+
+it('keeps refreshing the inbox while a saved link is stalled', () => {
+  const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
+  const stalled: InboxLinkItem = {
+    ...noContextLink,
+    id: 'src_link_stalled_refresh',
+    processingStatus: 'stalled',
+  };
+  jest.useFakeTimers();
+  try {
+    mockRefresh.mockClear();
+    const stalledView = render(<InboxScreen model={model} linkItems={[stalled]} />);
+    jest.advanceTimersByTime(5000);
+    expect(mockRefresh).toHaveBeenCalled();
+    stalledView.unmount();
+    mockRefresh.mockClear();
+
+    const settledView = render(
+      <InboxScreen model={model} linkItems={[{ ...noContextLink, id: 'src_link_settled', processingStatus: 'completed' }]} />,
+    );
+    jest.advanceTimersByTime(15000);
+    expect(mockRefresh).not.toHaveBeenCalled();
+    settledView.unmount();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it('keeps showing an existing import while the post is re-read', () => {

@@ -139,6 +139,35 @@ export async function updateSource(
   }, 'updateSource');
 }
 
+/**
+ * Imported TikTok photos are named by their link's photo-import record. When
+ * any of them are deleted, drop the same ids from every link that names them,
+ * and clear the record once its last photo is gone so the link offers a fresh
+ * import instead of a dead end.
+ */
+async function pruneTikTokPhotoImports(tx: any, userId: string, deletedSourceIds: string[]): Promise<void> {
+  if (deletedSourceIds.length === 0) return;
+  const deleted = new Set(deletedSourceIds);
+  const parents = await tx.select({ id: sources.id, meta: sources.meta })
+    .from(sources)
+    .where(and(eq(sources.userId, userId), eq(sources.type, 'url'))) as Array<{ id: string; meta: Source['meta'] }>;
+  for (const parent of parents) {
+    const link = parent.meta?.link;
+    const importState = link?.tiktokPhotoImport;
+    if (!link || !importState?.sourceIds?.some((photoId) => deleted.has(photoId))) continue;
+    const sourceIds = (importState.sourceIds ?? []).filter((photoId) => !deleted.has(photoId));
+    const nextLink = { ...link };
+    if (sourceIds.length === 0) {
+      delete nextLink.tiktokPhotoImport;
+    } else {
+      nextLink.tiktokPhotoImport = { ...importState, sourceIds, count: sourceIds.length };
+    }
+    await tx.update(sources)
+      .set({ meta: { ...parent.meta, link: nextLink }, updatedAt: new Date().toISOString() })
+      .where(and(eq(sources.id, parent.id), eq(sources.userId, userId)));
+  }
+}
+
 export async function deleteSource(id: string, userId: string): Promise<void> {
   return withErrorHandling(async () => {
     // Capture URI before transaction deletes the record
@@ -160,6 +189,8 @@ export async function deleteSource(id: string, userId: string): Promise<void> {
 
       // Delete the source
       await tx.delete(sources).where(eq(sources.id, id));
+
+      await pruneTikTokPhotoImports(tx, userId, [id]);
     });
 
     // The source row is the only record of its thumbnail when the photo was
@@ -207,6 +238,8 @@ export async function clearAllScreenshots(userId: string): Promise<{ deleted: nu
       await tx.delete(sourcesToPlaces).where(inArray(sourcesToPlaces.sourceId, sourceIds));
       // Delete the sources
       await tx.delete(sources).where(inArray(sources.id, sourceIds));
+
+      await pruneTikTokPhotoImports(tx, userId, sourceIds);
     });
 
     await releaseBlobsIfUnreferenced(
@@ -2032,10 +2065,18 @@ export async function createPlacesFromPipeline(
         // A carousel already linked to places by its post should not mint a
         // different place from every ambiguous slide. Still read each image;
         // attach its evidence only to the post's user-owned place candidates.
-        const knownPlaces = await tx.select().from(places).where(and(
+        const knownRows = await tx.select().from(places).where(and(
           eq(places.userId, userId),
           inArray(places.id, knownPhotoPlaceIds),
         )) as Place[];
+        // The ids frozen onto the photo were captured when the post was read. A
+        // place merged since then is archived, so attach to the survivor the
+        // merge left behind instead of the hidden row.
+        const knownPlaces: Place[] = [];
+        for (const row of knownRows) {
+          const resolved = await resolveIdentityMatch(tx, [row], userId);
+          if (!knownPlaces.some((place) => place.id === resolved.id)) knownPlaces.push(resolved);
+        }
         const links = knownPlaces.map((place) => ({ sourceId, placeId: place.id }));
         if (links.length > 0) await tx.insert(sourcesToPlaces).values(links).onConflictDoNothing();
         if (knownPlaces.length > 0) {

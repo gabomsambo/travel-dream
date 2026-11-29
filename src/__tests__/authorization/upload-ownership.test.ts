@@ -86,7 +86,8 @@ describe('POST /api/upload/process', () => {
     mockDb.update.mockImplementation(() => mockUpdate());
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
-      arrayBuffer: async () => new ArrayBuffer(8),
+      headers: new Headers({ 'content-type': 'image/jpeg', 'content-length': '8' }),
+      body: new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array(8)); controller.close(); } }),
     }) as unknown as typeof fetch;
   });
 
@@ -145,6 +146,51 @@ describe('POST /api/upload/process', () => {
     expect(data.status).toBe('success');
     expect(data.summary.successful).toBe(1);
     expect(mockOcr).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects batches larger than 20 before querying or processing', async () => {
+    const res = await PROCESS_POST(
+      jsonRequest('http://localhost:3000/api/upload/process', { sourceIds: Array.from({ length: 21 }, (_, i) => `src_${i}`) })
+    );
+
+    expect(res.status).toBe(400);
+    expect(mockDb.select).not.toHaveBeenCalled();
+    expect(mockOcr).not.toHaveBeenCalled();
+  });
+
+  it('skips sources already processed by the LLM', async () => {
+    const source = createMockSource({
+      id: 'src_done',
+      userId: CALLER.id,
+      meta: { llmProcessing: { processed: true } },
+    });
+    mockDb.select.mockReturnValue(mockSelect([source]).chain);
+
+    const res = await PROCESS_POST(
+      jsonRequest('http://localhost:3000/api/upload/process', { sourceIds: ['src_done'] })
+    );
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.results).toEqual([{ sourceId: 'src_done', success: true }]);
+    expect(mockOcr).not.toHaveBeenCalled();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('rejects non-Blob source URLs without fetching them', async () => {
+    mockDb.select.mockReturnValue(mockSelect([
+      createMockSource({ id: 'src_local', userId: CALLER.id, uri: '/uploads/photo.jpg' }),
+    ]).chain);
+
+    const res = await PROCESS_POST(
+      jsonRequest('http://localhost:3000/api/upload/process', { sourceIds: ['src_local'] })
+    );
+    const data = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(data.summary.failed).toBe(1);
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(mockOcr).not.toHaveBeenCalled();
   });
 });
 

@@ -13,9 +13,49 @@ import { eq, and } from 'drizzle-orm';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { llmExtractionService } from '@/lib/llm-extraction-service';
 import { batchCreatePlacesFromExtractions } from '@/lib/db-mutations';
+import { z } from 'zod';
+import { isAllowedBlobUrl } from '@/lib/blob-url';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; // 5 minutes for OCR processing
+
+const MAX_SOURCE_IDS = 20;
+const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
+const requestSchema = z.object({
+  sourceIds: z.array(z.string().min(1).max(128)).min(1).max(MAX_SOURCE_IDS),
+  sessionId: z.string().min(1).max(128).optional(),
+}).strict();
+
+async function readBlobImage(url: string): Promise<Buffer> {
+  if (!isAllowedBlobUrl(url)) throw new Error('Image URL is not an allowed Blob URL');
+
+  const response = await fetch(url, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`Failed to fetch image: ${response.status}`);
+  if (!response.headers.get('content-type')?.toLowerCase().startsWith('image/')) {
+    throw new Error('Blob is not an image');
+  }
+  const declaredSize = Number(response.headers.get('content-length') ?? 0);
+  if (declaredSize > MAX_IMAGE_BYTES) throw new Error('Image is too large');
+  if (!response.body) throw new Error('Image response has no body');
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalSize = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    totalSize += value.byteLength;
+    if (totalSize > MAX_IMAGE_BYTES) {
+      await reader.cancel();
+      throw new Error('Image is too large');
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)));
+}
 
 // Helper to add LLM errors to session for UI visibility
 async function addSessionError(sessionId: string | undefined, userId: string, fileId: string, error: string) {
@@ -46,11 +86,6 @@ async function addSessionError(sessionId: string | undefined, userId: string, fi
   }
 }
 
-interface OCRProcessRequest {
-  sourceIds: string[];
-  sessionId?: string;
-}
-
 interface OCRProcessResult {
   sourceId: string;
   success: boolean;
@@ -63,8 +98,11 @@ interface OCRProcessResult {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireAuthForApi();
-    const body = await request.json() as OCRProcessRequest;
-    const { sourceIds, sessionId } = body;
+    const parsedBody = requestSchema.safeParse(await request.json());
+    if (!parsedBody.success) {
+      return NextResponse.json({ status: 'error', message: 'Invalid request', results: [] }, { status: 400 });
+    }
+    const { sourceIds, sessionId } = parsedBody.data;
 
     console.log(`[OCR Process] Received request for ${sourceIds?.length || 0} sources:`, sourceIds);
 
@@ -114,14 +152,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const sourcesToProcess = sourceRecords.filter((record) => !record?.meta?.llmProcessing?.processed);
+    const alreadyProcessed = sourceRecords.filter((record) => record?.meta?.llmProcessing?.processed);
+    for (const record of alreadyProcessed) {
+      if (record) results.push({ sourceId: record.id, success: true });
+    }
+
     console.log(`[OCR Process] Fetched ${sourceRecords.length} source records`);
-    console.log(`[OCR Process] Source IDs to process:`, sourceRecords.map(r => r!.id));
+    console.log(`[OCR Process] Source IDs to process:`, sourcesToProcess.map(r => r!.id));
 
     // Process OCR for each source
     let processedCount = 0;
-    for (const sourceRecord of sourceRecords) {
+    for (const sourceRecord of sourcesToProcess) {
       processedCount++;
-      console.log(`[OCR Process] Processing source ${processedCount}/${sourceRecords.length}: ${sourceRecord?.id || 'null'}`);
+      console.log(`[OCR Process] Processing source ${processedCount}/${sourcesToProcess.length}: ${sourceRecord?.id || 'null'}`);
 
       if (!sourceRecord) {
         results.push({
@@ -170,27 +214,12 @@ export async function POST(request: NextRequest) {
           throw new Error('No file path found in source record');
         }
 
-        // Check if this is a blob URL or local file
-        const isBlob = fileUri.startsWith('http://') || fileUri.startsWith('https://');
-        console.log(`[OCR Process] Reading file from ${isBlob ? 'blob' : 'local'}: ${fileUri}`);
+        console.log(`[OCR Process] Reading Blob image for ${sourceRecord.id}`);
 
         let fileBuffer: Buffer;
 
         try {
-          if (isBlob) {
-            // Fetch from Vercel Blob URL
-            const response = await fetch(fileUri);
-            if (!response.ok) {
-              throw new Error(`Failed to fetch blob: ${response.status} ${response.statusText}`);
-            }
-            const arrayBuffer = await response.arrayBuffer();
-            fileBuffer = Buffer.from(arrayBuffer);
-          } else {
-            // Read from local filesystem (fallback for local dev)
-            const fs = await import('fs/promises');
-            const fullPath = `./public${fileUri}`;
-            fileBuffer = await fs.readFile(fullPath);
-          }
+          fileBuffer = await readBlobImage(fileUri);
           console.log(`[OCR Process] File read successfully, size: ${fileBuffer.length} bytes`);
 
           // Validate buffer

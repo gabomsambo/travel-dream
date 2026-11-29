@@ -147,11 +147,6 @@ describe('rate-limit', () => {
       expect(getRouteTier('/api/auth/register')).toBe('auth');
     });
 
-    test('returns strict tier for llm-process route', () => {
-      expect(getRouteTier('/api/llm-process')).toBe('strict');
-      expect(getRouteTier('/api/llm-process/batch')).toBe('strict');
-    });
-
     test('returns strict tier for upload/process route', () => {
       expect(getRouteTier('/api/upload/process')).toBe('strict');
     });
@@ -179,9 +174,13 @@ describe('rate-limit', () => {
       expect(getRouteTier('/api/some-other-route')).toBe('relaxed');
     });
 
-    test('returns relaxed tier for beta testers regardless of route', () => {
+    test('keeps strict tier for beta testers on upload processing', () => {
       process.env.BETA_TESTER_IDS = 'usr_beta';
-      expect(getRouteTier('/api/llm-process', 'usr_beta')).toBe('relaxed');
+      expect(getRouteTier('/api/upload/process', 'usr_beta')).toBe('strict');
+    });
+
+    test('keeps relaxed tier for beta testers on non-protected routes', () => {
+      process.env.BETA_TESTER_IDS = 'usr_beta';
       expect(getRouteTier('/api/auth/register', 'usr_beta')).toBe('relaxed');
     });
   });

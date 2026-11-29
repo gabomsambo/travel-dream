@@ -7,6 +7,7 @@ export type RateLimitTier =
   | 'standard'
   | 'relaxed'
   | 'auth'
+  | 'auth-email'
   | 'photo-search'
   | 'photo-resolve'
   | 'tiktok-page'
@@ -20,6 +21,7 @@ interface RateLimitConfig {
 
 const RATE_LIMIT_TIERS: Record<RateLimitTier, RateLimitConfig> = {
   auth: { requests: 5, window: '1 h', prefix: 'rl:auth' },
+  'auth-email': { requests: 5, window: '1 h', prefix: 'rl:auth-email' },
   strict: { requests: 5, window: '1 m', prefix: 'rl:strict' },
   standard: { requests: 30, window: '1 m', prefix: 'rl:std' },
   relaxed: { requests: 100, window: '1 m', prefix: 'rl:rel' },
@@ -105,7 +107,7 @@ function getLimiter(tier: RateLimitTier): Ratelimit | null {
   return limiters.get(tier)!;
 }
 
-export function getClientIdentifier(request: NextRequest, userId?: string): string {
+export function getClientIdentifier(request: Pick<NextRequest, 'headers'>, userId?: string): string {
   if (userId) return `user:${userId}`;
 
   // This app runs on Vercel, which sets (and overwrites) `x-vercel-forwarded-for`
@@ -133,7 +135,13 @@ export async function checkRateLimit(
   const limiter = getLimiter(tier);
 
   if (!limiter) {
-    return { success: true, limit: 0, remaining: 0, reset: 0 };
+    if (tier === 'relaxed') return { success: true, limit: 0, remaining: 0, reset: 0 };
+    return {
+      success: false,
+      limit: RATE_LIMIT_TIERS[tier].requests,
+      remaining: 0,
+      reset: Date.now() + 60_000,
+    };
   }
 
   try {
@@ -146,8 +154,22 @@ export async function checkRateLimit(
     };
   } catch (error) {
     console.error('[RateLimit] Check failed:', error);
-    return { success: true, limit: 0, remaining: 0, reset: 0 };
+    if (tier === 'relaxed') return { success: true, limit: 0, remaining: 0, reset: 0 };
+    return {
+      success: false,
+      limit: RATE_LIMIT_TIERS[tier].requests,
+      remaining: 0,
+      reset: Date.now() + 60_000,
+    };
   }
+}
+
+/** Hash email identifiers before using them as Redis keys. */
+export async function getEmailRateLimitIdentifier(email: string): Promise<string> {
+  const normalized = email.trim().toLowerCase();
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized));
+  const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `email:${hash}`;
 }
 
 /** Read the current allowance without consuming a request. */
@@ -188,12 +210,10 @@ export function rateLimitResponse(result: RateLimitResult): NextResponse {
   );
 }
 
-/**
- * Tiers that apply to beta testers too. Everything else is lifted to `relaxed`
- * for them, which is one 100/min bucket shared across routes — far too small
- * for photo resolves, where a single library page can ask for dozens at once.
- */
-const TIERS_FOR_EVERYONE = new Set<RateLimitTier>(['photo-resolve']);
+/** Route-specific buckets remain in force for beta testers; only the default tier is shared. */
+const TIERS_FOR_EVERYONE = new Set<RateLimitTier>([
+  'auth', 'auth-email', 'strict', 'standard', 'photo-search', 'photo-resolve', 'tiktok-page', 'share-link',
+]);
 
 export function getRouteTier(pathname: string, userId?: string): RateLimitTier {
   const routeTier = Object.entries(ROUTE_TIERS).find(([route]) => pathname.startsWith(route))?.[1];

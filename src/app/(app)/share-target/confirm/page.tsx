@@ -11,8 +11,10 @@ interface ConfirmPageProps {
 
 /**
  * Shown when `/share-target` was reached without the manifest's `src=pwa`
- * marker, such as a plain link or another site. One tap saves: the form POSTs
- * back to `/share-target` from this site, which the route accepts.
+ * marker, or without fetch metadata showing the navigation came from the
+ * installed app (a cold start or a same-origin page). A plain link or another
+ * site lands here. One tap saves: the form POSTs back to `/share-target` from
+ * this site, which the route accepts.
  */
 export default async function ShareTargetConfirmPage({ searchParams }: ConfirmPageProps) {
   await requireAuth()

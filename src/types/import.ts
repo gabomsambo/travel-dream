@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { PLACE_KINDS, PLACE_STATUSES } from './database';
 import type { NewPlace } from './database';
-import { httpUrlSchema } from '@/lib/http-url';
+import { importWebsiteUrlSchema } from '@/lib/http-url';
 
 export type ImportFormat = 'csv' | 'xlsx';
 
@@ -220,7 +220,7 @@ export const ImportPlaceSchema = z.object({
       if (!val || val === '') return null;
       return val;
     },
-    httpUrlSchema.nullable().optional()
+    importWebsiteUrlSchema.nullable().optional()
   ),
   phone: z.string().nullable().optional(),
   email: z.preprocess(

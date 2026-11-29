@@ -41,6 +41,17 @@ describe('import website validation', () => {
     expect(valid[1].mappedData.website).toBe('https://www.cafe.com/');
   });
 
+  it('keeps a row whose website is only a placeholder', () => {
+    const { valid, invalid } = validateRows(
+      [['Place A', 'N/A']],
+      mappings,
+    );
+
+    expect(invalid).toHaveLength(0);
+    expect(valid).toHaveLength(1);
+    expect(valid[0].mappedData.website ?? null).toBeNull();
+  });
+
   it('rejects non-http website schemes rather than persisting them', () => {
     const { valid, invalid } = validateRows(
       [

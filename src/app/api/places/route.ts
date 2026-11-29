@@ -3,7 +3,7 @@ import { searchPlaces } from '@/lib/db-queries';
 import { createPlace } from '@/lib/db-mutations';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { z } from 'zod';
-import { PLACE_KINDS, PLACE_STATUSES } from '@/types/database';
+import { PLACE_KINDS, PLACE_STATUSES, PlaceHoursSchema } from '@/types/database';
 import { websiteUrlSchema } from '@/lib/http-url';
 
 export const dynamic = 'force-dynamic';
@@ -29,7 +29,7 @@ const CreatePlaceSchema = z.object({
   amenities: z.array(z.string().max(2048)).max(2048).nullable().optional(),
   website: websiteUrlSchema,
   phone: z.string().max(50).nullable().optional(),
-  hours: z.record(z.string().max(2048)).nullable().optional(),
+  hours: PlaceHoursSchema.nullable().optional(),
   price_level: z.string().max(50).nullable().optional(),
   best_time: z.string().max(100).nullable().optional(),
   notes: z.string().max(2000).nullable().optional(),

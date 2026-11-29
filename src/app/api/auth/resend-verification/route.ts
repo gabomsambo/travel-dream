@@ -1,7 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server';
-import { checkBotId } from 'botid/server';
 import { z } from 'zod';
 import { isVerificationEmailConfigured } from '@/lib/auth-email';
+import { isBotRequest } from '@/lib/botid-guard';
 import { readJsonBody } from '@/lib/auth-request-body';
 import { waitForResponseFloor } from '@/lib/auth-timing';
 import { deliverVerificationEmail, issueResendVerification } from '@/lib/email-verification';
@@ -15,8 +15,7 @@ const GENERIC_RESPONSE = {
 };
 
 export async function POST(request: NextRequest) {
-  const verification = await checkBotId({ advancedOptions: { checkLevel: 'basic' } });
-  if (verification.isBot) {
+  if (await isBotRequest()) {
     return NextResponse.json({ error: 'Access denied' }, { status: 403 });
   }
 

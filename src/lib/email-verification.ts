@@ -202,7 +202,8 @@ async function linkGoogleAccount(userId: string, account: Account): Promise<void
  * - Google-only account (no password): let the already-linked sign-in continue.
  *
  * A Google profile that does not assert `email_verified` may not take over an
- * existing account, so that sign-in is refused. Only Google is ever linked.
+ * existing account, but a sign-in this provider account is already linked to
+ * the same user keeps working. Only Google is ever linked.
  */
 export async function resolveGoogleSignIn(
   emailInput: string,
@@ -215,7 +216,7 @@ export async function resolveGoogleSignIn(
   const email = normalizeEmail(emailInput);
   const [user] = await db.select().from(users).where(byEmail(email)).limit(1);
   if (!user) return true;
-  if (!emailVerified) return false;
+  if (!emailVerified) return (await linkedUserId(account)) === user.id;
   if (isPendingAccount(user)) {
     await releasePendingRegistration(email);
     return true;

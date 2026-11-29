@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
-import { checkBotId } from 'botid/server';
 import { handlers } from '@/lib/auth';
+import { isBotRequest } from '@/lib/botid-guard';
 
 export const { GET } = handlers;
 
@@ -13,11 +13,8 @@ export async function POST(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const isProtectedAuthPost = pathname === '/api/auth/callback/credentials' ||
     pathname.startsWith('/api/auth/signin/');
-  if (isProtectedAuthPost) {
-    const verification = await checkBotId({ advancedOptions: { checkLevel: 'basic' } });
-    if (verification.isBot) {
-      return Response.json({ error: 'Access denied' }, { status: 403 });
-    }
+  if (isProtectedAuthPost && await isBotRequest()) {
+    return Response.json({ error: 'Access denied' }, { status: 403 });
   }
 
   const response = await handlers.POST(request);

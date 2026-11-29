@@ -38,4 +38,19 @@ describe('NextAuth BotID checks', () => {
     expect(checkBotId).toHaveBeenCalledWith({ advancedOptions: { checkLevel: 'basic' } });
     expect(handlers.POST).toHaveBeenCalledWith(request);
   });
+
+  it('continues to NextAuth when the bot check itself is unavailable', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    (checkBotId as jest.Mock).mockRejectedValueOnce(new Error('the x-vercel-oidc-token header is missing'));
+    const request = {
+      nextUrl: { pathname: '/api/auth/callback/credentials' },
+      url: 'https://tabidreams.com/api/auth/callback/credentials',
+    } as never;
+
+    const response = await POST(request);
+    expect(response.status).toBe(200);
+    expect(handlers.POST).toHaveBeenCalledWith(request);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
 });

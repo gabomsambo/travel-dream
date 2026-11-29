@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { checkBotId } from 'botid/server';
 import { z } from 'zod';
 import { readJsonBody } from '@/lib/auth-request-body';
+import { isBotRequest } from '@/lib/botid-guard';
 import { verifyCredentialsEmail } from '@/lib/email-verification';
 
 const VerificationSchema = z.object({
@@ -11,8 +11,7 @@ const VerificationSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
-  const botCheck = await checkBotId({ advancedOptions: { checkLevel: 'basic' } });
-  if (botCheck.isBot) {
+  if (await isBotRequest()) {
     return NextResponse.json({ error: 'Access denied' }, { status: 403 });
   }
 

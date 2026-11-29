@@ -93,6 +93,7 @@ describe('public credential email verification', () => {
     mockAfterTasks.length = 0;
     info = jest.spyOn(console, 'info').mockImplementation(() => undefined);
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     useUniqueUuids();
     assertLocalDatabase();
     await resetTenantFixture();
@@ -302,6 +303,34 @@ describe('public credential email verification', () => {
     });
   });
 
+  it('keeps an already-linked Google sign-in working for a legacy account without a proven email', async () => {
+    const legacyHash = await bcrypt.hash('legacy password', 10);
+    const [legacy] = await db.insert(users)
+      .values({ email: 'linked-unproven@example.com', name: 'Linked Unproven', hashedPassword: legacyHash })
+      .returning();
+    await db.insert(accounts).values({
+      userId: legacy.id,
+      type: 'oidc',
+      provider: 'google',
+      providerAccountId: 'google-legacy-unproven',
+    });
+
+    expect(await resolveGoogleSignIn('Linked-Unproven@Example.com', googleAccount('google-legacy-unproven'), false)).toBe(true);
+
+    const linked = await db.select().from(accounts).where(eq(accounts.userId, legacy.id));
+    expect(linked).toHaveLength(1);
+    expect(linked[0]).toMatchObject({
+      userId: legacy.id,
+      provider: 'google',
+      providerAccountId: 'google-legacy-unproven',
+    });
+    expect(await account('linked-unproven@example.com')).toMatchObject({
+      id: legacy.id,
+      emailVerified: null,
+      hashedPassword: legacyHash,
+    });
+  });
+
   it('lets a returning Google-only account through even before its email is verified', async () => {
     const [googleUser] = await db.insert(users)
       .values({ email: 'google-only@example.com', name: 'Google Only' })
@@ -444,5 +473,13 @@ describe('public credential email verification', () => {
 
     expect(response.status).toBe(403);
     expect(await account('bot@example.com')).toBeUndefined();
+  });
+
+  it('proceeds with sign-up when the BotID check itself is unavailable', async () => {
+    (checkBotId as jest.Mock).mockRejectedValueOnce(new Error('the x-vercel-oidc-token header is missing'));
+    const response = await signUp('resilient@example.com', 'a long password');
+
+    expect(response.status).toBe(202);
+    expect(await account('resilient@example.com')).toMatchObject({ emailVerified: null });
   });
 });

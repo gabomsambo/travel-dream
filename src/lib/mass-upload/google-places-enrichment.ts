@@ -15,6 +15,7 @@ interface GoogleEnrichmentResult {
   city?: string;
   country?: string;
   admin?: string;
+  types: string[];
 }
 
 interface AddressComponent {
@@ -112,12 +113,12 @@ export class GooglePlacesEnrichmentService {
     const base: PipelinePlace = {
       ...place,
       coords: null,
-      address: null,
+      address: place.address ?? null,
       googlePlaceId: null,
     };
 
     // Skip conditions — from test script + implementation plan
-    if (!place.name || (!place.city && !place.country)) {
+    if (!place.name || (!place.city && !place.country && !place.address)) {
       return base;
     }
     if (place.confidence < 0.3) return base;
@@ -164,9 +165,9 @@ export class GooglePlacesEnrichmentService {
     userId: string,
     signal?: AbortSignal,
   ): Promise<string | null> {
-    const queryParts = [place.name];
-    if (place.city) queryParts.push(place.city);
-    if (place.country) queryParts.push(place.country);
+    const queryParts = place.address
+      ? [place.name, place.address]
+      : [place.name, place.city, place.country].filter((part): part is string => Boolean(part));
     const query = queryParts.join(', ');
 
     const url = new URL('https://maps.googleapis.com/maps/api/place/autocomplete/json');
@@ -215,7 +216,7 @@ export class GooglePlacesEnrichmentService {
     url.searchParams.set('key', this.apiKey);
     url.searchParams.set(
       'fields',
-      'place_id,name,formatted_address,geometry,address_components,opening_hours'
+      'place_id,name,formatted_address,geometry,address_components,opening_hours,type'
     );
     url.searchParams.set('language', GOOGLE_PLACES_LANGUAGE);
     url.searchParams.set('sessiontoken', sessionToken);
@@ -226,6 +227,7 @@ export class GooglePlacesEnrichmentService {
         formatted_address?: string;
         geometry?: { location: { lat: number; lng: number } };
         address_components?: AddressComponent[];
+        types?: string[];
       };
     }>(url, 'details', 'places-details', userId, signal);
 
@@ -247,6 +249,7 @@ export class GooglePlacesEnrichmentService {
           : null
       ),
       address: r.formatted_address || '',
+      types: r.types ?? [],
       city: parsed?.city ?? undefined,
       country: parsed?.country ?? undefined,
       admin: parsed?.admin ?? undefined,
@@ -333,6 +336,7 @@ export class GooglePlacesEnrichmentService {
     base.coords = result.coords;
     base.address = result.address;
     base.googlePlaceId = result.googlePlaceId;
+    if (result.types.length > 0) base.googleTypes = result.types;
 
     // Backfill only — NEVER overwrite non-null Gemini values
     if (!base.city && result.city) base.city = result.city;

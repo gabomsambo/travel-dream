@@ -26,6 +26,7 @@ import type { InboxLinkItem } from '@/lib/inbox-link-items'
 import { TikTokPhotoImportButton } from '@/components/inbox/tiktok-photo-import-button'
 import { isLinkPlaceSetPending, isLinkStillProcessing } from '@/lib/link-import/tiktok-photo-import'
 import { InboxLinkControls } from '@/components/inbox/inbox-link-controls'
+import { InboxLinkCaptionRetry } from '@/components/inbox/inbox-link-caption-retry'
 import { InstallShareHint } from '@/components/inbox/install-share-hint'
 import { inboxLinkAnchorId, type ShareNotice } from '@/lib/link-import/shared-url'
 
@@ -313,6 +314,12 @@ function LinkItemsSection({ items, highlightId }: { items: InboxLinkItem[]; high
         {items.map((item) => {
           const reviewPlaces = item.places.filter((place) => place.status === 'inbox')
           const processing = isLinkStillProcessing(item.processingStatus)
+          const showReaderMessage = Boolean(
+            item.readerMessage &&
+            !processing &&
+            item.processingStatus !== 'stalled' &&
+            item.places.length === 0
+          )
           const placeSetPending = isLinkPlaceSetPending(item.processingStatus)
           const statusLine = reviewPlaces.length > 0
             ? `From ${item.platform === 'tiktok' ? 'TikTok' : 'Instagram'} link · ${reviewPlaces.length} ${reviewPlaces.length === 1 ? 'place' : 'places'} ready to review.`
@@ -344,7 +351,7 @@ function LinkItemsSection({ items, highlightId }: { items: InboxLinkItem[]; high
                   <span className="inline-flex rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary">
                     {LINK_KIND_LABEL[item.kind]}
                   </span>
-                  <h3 className="mt-2 truncate font-semibold">{item.title || item.placeName || item.author || 'Saved social link'}</h3>
+                  <h3 className="mt-2 truncate font-semibold">{item.title || item.placeName || item.author || (showReaderMessage ? item.url : 'Saved social link')}</h3>
                   {item.author && item.title && <p className="mt-0.5 text-sm text-muted-foreground">{item.author}</p>}
                 </div>
                 <a
@@ -362,15 +369,19 @@ function LinkItemsSection({ items, highlightId }: { items: InboxLinkItem[]; high
                   Also linked to {item.libraryPlaces.length} {item.libraryPlaces.length === 1 ? 'place' : 'places'} already in your Library: {item.libraryPlaces.map((place) => place.name).join(', ')}.
                 </p>
               )}
-              {item.readerMessage && <p className="mt-1 text-sm text-muted-foreground">{item.readerMessage}</p>}
-              {(!item.hasHelpfulContext || item.readerMessage) && (
-                <p className="mt-1 text-sm text-muted-foreground">{item.platform === 'tiktok' ? 'We read TikTok captions automatically. Add photos from your gallery if they show more places.' : 'Add a caption or photos from your gallery to help find places.'}</p>
+              {showReaderMessage && <p className="mt-1 text-sm text-muted-foreground">{item.readerMessage}</p>}
+              {showReaderMessage && item.platform === 'instagram' && (
+                <InboxLinkCaptionRetry url={item.url} />
+              )}
+              {(!item.hasHelpfulContext || showReaderMessage) && (
+                <p className="mt-1 text-sm text-muted-foreground">{item.platform === 'tiktok' ? 'We read TikTok captions automatically. Add photos from your gallery if they show more places.' : 'We read Instagram captions automatically. Add photos from the post if they show more places.'}</p>
               )}
               {item.contentKind === 'photo' && (
                 <TikTokPhotoImportButton
                   sourceId={item.id}
                   status={item.photoImportStatus ?? null}
                   requestedAt={item.photoImportRequestedAt ?? null}
+                  sessionId={item.photoImportSessionId ?? null}
                   count={item.photoImportCount}
                   readCompleted={item.photoReadCompleted}
                   readFailed={item.photoReadFailed}

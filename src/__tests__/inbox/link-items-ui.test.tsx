@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { InboxPageClient } from '@/components/inbox/inbox-page-client';
 import { InboxScreen } from '@/components/inbox/inbox-screen';
 import { buildInboxScreen } from '@/lib/inbox-page-model';
@@ -52,7 +52,7 @@ it('shows a TikTok label and updated caption guidance', () => {
   expect(screen.getByRole('button', { name: 'Save a link' })).toBeInTheDocument();
 });
 
-it('shows the Instagram label and active read status without a failure line', () => {
+it('shows the Instagram label and active read status without a stale failure line or retry', () => {
   const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
   const instagram: InboxLinkItem = {
     ...noContextLink,
@@ -61,14 +61,15 @@ it('shows the Instagram label and active read status without a failure line', ()
     platform: 'instagram',
     kind: 'instagram-reel',
     processingStatus: 'queued',
-    readerMessage: null,
+    readerMessage: 'Could not read Instagram. Add the caption below to try again.',
     resolutionStatus: 'not-needed',
   };
   render(<InboxScreen model={model} linkItems={[instagram]} />);
 
   expect(screen.getByText('Instagram · reel')).toBeInTheDocument();
   expect(screen.getByText('Reading Instagram post…')).toBeInTheDocument();
-  expect(screen.queryByText("Couldn't read Instagram, paste the caption.")).not.toBeInTheDocument();
+  expect(screen.queryByText('Could not read Instagram. Add the caption below to try again.')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Add caption to retry')).not.toBeInTheDocument();
 });
 
 it('shows the Instagram caption fallback once the read is blocked', () => {
@@ -80,13 +81,63 @@ it('shows the Instagram caption fallback once the read is blocked', () => {
     platform: 'instagram',
     kind: 'instagram-reel',
     processingStatus: 'completed',
-    readerMessage: "Couldn't read Instagram, paste the caption.",
+    readerMessage: 'Could not read Instagram. Add the caption below to try again.',
     resolutionStatus: 'not-needed',
   };
   render(<InboxScreen model={model} linkItems={[instagram]} />);
 
-  expect(screen.getByText("Couldn't read Instagram, paste the caption.")).toBeInTheDocument();
-  expect(screen.getByText('Add a caption or photos from your gallery to help find places.')).toBeInTheDocument();
+  expect(screen.getByText('Could not read Instagram. Add the caption below to try again.')).toBeInTheDocument();
+  expect(screen.getByLabelText('Add caption to retry')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Try again' })).toBeDisabled();
+});
+
+it('resubmits the same Instagram link with the added caption', async () => {
+  const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
+  const instagram: InboxLinkItem = {
+    ...noContextLink,
+    id: 'src_instagram_retry',
+    url: 'https://www.instagram.com/p/C8abcDEFghi/',
+    platform: 'instagram',
+    kind: 'instagram-post',
+    processingStatus: 'completed',
+    readerMessage: 'Could not read Instagram. Add the caption below to try again.',
+    resolutionStatus: 'not-needed',
+  };
+  const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ duplicate: true }) });
+  const originalFetch = global.fetch;
+  global.fetch = fetchMock;
+  try {
+    render(<InboxScreen model={model} linkItems={[instagram]} />);
+    fireEvent.change(screen.getByLabelText('Add caption to retry'), {
+      target: { value: 'Convent of Christ in Tomar' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/inbox/links', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ url: instagram.url, caption: 'Convent of Christ in Tomar' }),
+    })));
+    expect(await screen.findByRole('status')).toHaveTextContent('Caption saved. Reading the post again…');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+it('hides the failed-read message after the link has places', () => {
+  const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
+  const instagram: InboxLinkItem = {
+    ...noContextLink,
+    id: 'src_instagram_found',
+    platform: 'instagram',
+    kind: 'instagram-post',
+    processingStatus: 'completed',
+    readerMessage: 'Could not read Instagram. Add the caption below to try again.',
+    resolutionStatus: 'not-needed',
+    places: [{ id: 'place-one', name: 'Convent of Christ', status: 'inbox' }],
+  };
+  render(<InboxScreen model={model} linkItems={[instagram]} />);
+  expect(screen.queryByText('Could not read Instagram. Add the caption below to try again.')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Add caption to retry')).not.toBeInTheDocument();
 });
 
 it('offers the photo import for a post the reader detected as a carousel', () => {

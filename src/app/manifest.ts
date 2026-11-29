@@ -4,7 +4,9 @@ import type { MetadataRoute } from 'next'
  * Web app manifest, served at /manifest.webmanifest. It makes Travel Dream
  * installable from Chrome on Android and desktop, and registers the installed
  * app as a share target: sharing a TikTok or Instagram post to it opens
- * `/share-target` (see that route for how the link is saved).
+ * `/share-target/app` (see that route for how the link is saved). The path
+ * carries the installed-app marker because a GET share replaces the action's
+ * query with the shared fields.
  *
  * Safari ignores `share_target`; iPhone sharing goes through the Shortcut on
  * /share-from-phone instead. No service worker: Chrome no longer needs one to
@@ -27,7 +29,7 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
     share_target: {
-      action: '/share-target?src=pwa',
+      action: '/share-target/app',
       method: 'GET',
       params: { title: 'title', text: 'text', url: 'url' },
     },

@@ -66,7 +66,7 @@ export function HeroSection({ place, formData, updateField }: HeroSectionProps) 
               id="name"
               value={formData.name}
               onChange={(e) => updateField('name', e.target.value)}
-              className="text-2xl md:text-2xl font-bold"
+              className="text-2xl font-bold"
             />
           </div>
 

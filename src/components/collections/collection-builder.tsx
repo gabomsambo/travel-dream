@@ -277,7 +277,7 @@ export function CollectionBuilder({ initialCollection }: CollectionBuilderProps)
   };
 
   return (
-    <div className="min-h-full flex flex-col">
+    <div className="min-h-full lg:h-full flex flex-col">
       {/* Header */}
       <div className="border-b p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -354,10 +354,10 @@ export function CollectionBuilder({ initialCollection }: CollectionBuilderProps)
       </div>
 
       {/* Main Content: Two-column layout */}
-      <div className="flex-1">
-        <div className="grid grid-cols-1 gap-6 container py-6 lg:h-full lg:grid-cols-2">
+      <div className="flex-1 lg:min-h-0 lg:overflow-hidden">
+        <div className="grid grid-cols-1 gap-6 container py-6 lg:h-full lg:min-h-0 lg:grid-cols-2">
           {/* LEFT: Itinerary List */}
-          <div className="space-y-4 lg:overflow-y-auto">
+          <div className="space-y-4 lg:h-full lg:min-h-0 lg:overflow-y-auto">
             <h2 className="text-lg font-semibold">
               Itinerary ({optimisticPlaces.length} places)
             </h2>

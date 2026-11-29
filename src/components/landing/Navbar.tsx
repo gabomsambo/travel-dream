@@ -34,7 +34,7 @@ export default function Navbar() {
             animate={{ y: visible ? 0 : -100, opacity: visible ? 1 : 0 }}
             transition={{ duration: 0.4, ease: "easeInOut" }}
         >
-            <nav className="pointer-events-auto bg-white/70 backdrop-blur-xl border border-white/40 shadow-glass rounded-full px-3 py-3 flex items-center gap-2 sm:gap-2 sm:px-4 lg:gap-8 lg:px-6 max-w-4xl w-full justify-between">
+            <nav className="pointer-events-auto bg-white/70 backdrop-blur-xl border border-white/40 shadow-glass rounded-full px-3 py-3 flex items-center gap-2 sm:px-4 lg:gap-8 lg:px-6 max-w-4xl w-full justify-between">
                 <Link href="/" className="shrink-0 whitespace-nowrap text-lg font-heading font-extrabold text-landing-primary tracking-tight">
                     Tabi Dreams
                 </Link>

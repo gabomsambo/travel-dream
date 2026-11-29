@@ -34,14 +34,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
           }),
         };
       },
-      onUploadCompleted: async ({ blob, tokenPayload }) => {
-        // This runs after the file is uploaded to Vercel Blob
-        // We can use this for logging or additional processing
-        console.log('[Blob Upload] Completed:', {
-          url: blob.url,
-          pathname: blob.pathname,
-          tokenPayload,
-        });
+      onUploadCompleted: async ({ tokenPayload }) => {
+        console.log('[Blob Upload] Completed:', { tokenPayload });
       },
     });
 

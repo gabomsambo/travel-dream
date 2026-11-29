@@ -105,10 +105,13 @@ export async function POST(request: NextRequest) {
           row: row.rowNumber,
           error: row.errors.map(e => `${e.field}: ${e.message}`).join('; '),
         })),
-        ...createResult.failed.map(f => ({
-          row: placesToCreate[f.index]?.rowNumber || f.index + 2,
-          error: f.error,
-        })),
+        ...createResult.failed.map(f => {
+          console.error('[API /import/execute] Row import failed:', f.error);
+          return {
+            row: placesToCreate[f.index]?.rowNumber || f.index + 2,
+            error: 'Could not import this row',
+          };
+        }),
       ],
       placeIds: createResult.success.map(p => p.id),
     };

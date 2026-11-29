@@ -94,6 +94,18 @@ describe('GeminiExtractionService', () => {
     await expect(service.extractFromImage(pngBuffer, 'test.png', 'user-a')).rejects.toThrow();
   });
 
+  it('treats a missing or non-array place list as an empty extraction', async () => {
+    mockGenerateContent
+      .mockResolvedValueOnce({ response: { text: () => JSON.stringify({}) } })
+      .mockResolvedValueOnce({ response: { text: () => JSON.stringify({ places: null }) } });
+
+    const missing = await service.extractFromImage(pngBuffer, 'test.png', 'user-a');
+    const nonArray = await service.extractFromImage(pngBuffer, 'test.png', 'user-a');
+
+    expect(missing.places).toEqual([]);
+    expect(nonArray.places).toEqual([]);
+  });
+
   it('coerces a malformed paid response rather than failing the screenshot', async () => {
     mockGenerateContent.mockResolvedValue(
       createGeminiResponse(

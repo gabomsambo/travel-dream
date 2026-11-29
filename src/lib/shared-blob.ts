@@ -7,6 +7,7 @@
  */
 
 import { del } from '@vercel/blob';
+import { isAllowedBlobUrl } from '@/lib/blob-url';
 import { deleteTikTokPrivateBlob, isPrivateBlobUrl } from '@/lib/tiktok-private-blob';
 import { and, eq, notInArray, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
@@ -81,6 +82,10 @@ export async function isBlobUrlStillReferenced(
   return Boolean(sourceThumbHit);
 }
 
+function isBlobStoreUrl(url: string): boolean {
+  return isAllowedBlobUrl(url) || isPrivateBlobUrl(url);
+}
+
 /**
  * Best-effort delete of a blob URL when no remaining row in this tenant references it.
  */
@@ -90,7 +95,7 @@ export async function releaseBlobIfUnreferenced(
   exclusions: BlobReferenceExclusions,
   logPrefix: string
 ): Promise<void> {
-  if (!url?.startsWith('https://')) {
+  if (!url?.startsWith('https://') || !isBlobStoreUrl(url)) {
     return;
   }
   if (await isBlobUrlStillReferenced(userId, url, exclusions)) {
@@ -197,7 +202,7 @@ export async function releaseBlobIfUnreferencedByAnyTenant(
   exclusions: BlobReferenceExclusions,
   logPrefix: string
 ): Promise<void> {
-  if (!url?.startsWith('https://')) {
+  if (!url?.startsWith('https://') || !isBlobStoreUrl(url)) {
     return;
   }
   if (await isBlobUrlReferencedByAnyTenant(url, exclusions)) {

@@ -71,6 +71,21 @@ it('drops country hashtags that are not in the Explore flag map', () => {
   }
 });
 
+it('drops country and territory hashtags such as #hongkong and #puertorico', () => {
+  const parsed = parseSocialLink('https://www.tiktok.com/@creator/video/7694185850497666335');
+  if (!parsed.supported) throw new Error('Invalid fixture link');
+  const context = extractionContext(parsed.link, 'Skyline views #hongkong', {
+    caption: 'Beach day #puertorico #curacao',
+    hashtags: ['hongkong', 'puertorico', 'curacao', 'skyline'],
+  });
+  for (const tag of ['hongkong', 'puertorico', 'curacao']) {
+    expect(context.toLowerCase()).not.toContain(`#${tag}`);
+  }
+  expect(context).toContain('Pasted caption:\nSkyline views');
+  expect(context).toContain('Post caption:\nBeach day');
+  expect(context).toContain('Hashtags: #skyline');
+});
+
 it('does not repeat a caption that is both the page caption and the pasted one', () => {
   const parsed = parseSocialLink('https://www.tiktok.com/@creator/video/7694185850497666335');
   if (!parsed.supported) throw new Error('Invalid fixture link');

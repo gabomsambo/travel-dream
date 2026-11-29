@@ -490,12 +490,20 @@ async function runPipeline(
     throw new ProcessingInterrupted('Lease lost before enrichment', 'watchdog');
   }
 
+  // A carousel slide whose post already linked its places only attaches the
+  // photo to those places; enriching its own extraction would be discarded.
+  const knownPhotoPlaceIds = source.type === 'screenshot'
+    ? meta.tiktokPhotoImport?.knownPlaceIds ?? []
+    : [];
+
   signal.throwIfAborted();
-  const enrichedPlaces = await getGooglePlacesEnrichmentService().enrichPlaces(
-    extraction?.places ?? [],
-    source.userId,
-    signal
-  );
+  const enrichedPlaces = knownPhotoPlaceIds.length > 0
+    ? []
+    : await getGooglePlacesEnrichmentService().enrichPlaces(
+        extraction?.places ?? [],
+        source.userId,
+        signal
+      );
 
   const tagged = meta.link?.details;
   if (tagged?.placeName) {
@@ -507,7 +515,7 @@ async function runPipeline(
     }
   }
 
-  if (enrichedPlaces.length === 0 && !(meta.tiktokPhotoImport?.knownPlaceIds?.length)) return 0;
+  if (enrichedPlaces.length === 0 && knownPhotoPlaceIds.length === 0) return 0;
 
   signal.throwIfAborted();
   const created = await createPlacesFromPipeline(enrichedPlaces, source.id, source.userId);

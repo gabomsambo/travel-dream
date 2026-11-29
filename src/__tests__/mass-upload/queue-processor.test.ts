@@ -646,6 +646,33 @@ describe('processQueue', () => {
     );
   });
 
+  it('skips Google enrichment for a carousel slide whose post already linked its places', async () => {
+    const source = createMockSource({
+      id: 'src_known_photo',
+      type: 'screenshot',
+      uri: 'https://store.public.blob.vercel-storage.com/carousel-slide.jpg',
+      meta: {
+        uploadInfo: { originalName: 'slide.jpg', mimeType: 'image/jpeg' },
+        tiktokPhotoImport: {
+          postId: '7694185850497666335',
+          postUrl: 'https://www.tiktok.com/@creator/photo/7694185850497666335',
+          handle: 'creator',
+          index: 0,
+          knownPlaceIds: ['plc_known'],
+        },
+      },
+    });
+    queueOf(source);
+    mockCreatePlaces.mockResolvedValue(Object.assign([], { createdCount: 0 }));
+
+    const result = await processQueue({ workerId: 'w_known_photo' });
+
+    expect(mockExtractFromImage).toHaveBeenCalledTimes(1);
+    expect(mockEnrichPlaces).not.toHaveBeenCalled();
+    expect(mockCreatePlaces).toHaveBeenCalledWith([], source.id, source.userId);
+    expect(result.completed).toBe(1);
+  });
+
   it('persists a successful deferred TikTok page read before extraction', async () => {
     const source = createMockSource({
       type: 'url',

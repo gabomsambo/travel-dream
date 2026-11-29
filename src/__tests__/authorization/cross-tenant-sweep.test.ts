@@ -1359,6 +1359,11 @@ const ROUTES: Record<string, Partial<Record<Method, Entry>>> = {
       exempt: 'Confirm POST takes no foreign id, requires a same-origin form, and is covered by share-target-route.test.ts rather than this harness\'s 401/200 cases.',
     },
   },
+  '(app)/share-target/app': {
+    GET: {
+      exempt: 'Installed share entry point re-exports the /share-target GET, so it takes no foreign id and answers with redirects. share-target-route.test.ts covers cross-tenant saves.',
+    },
+  },
 };
 
 // ---------------------------------------------------------------------------

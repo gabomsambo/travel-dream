@@ -15,7 +15,7 @@ interface GoogleEnrichmentResult {
   city?: string;
   country?: string;
   admin?: string;
-  types: string[];
+  types?: string[];
 }
 
 interface AddressComponent {
@@ -124,7 +124,7 @@ export class GooglePlacesEnrichmentService {
     if (place.confidence < 0.3) return base;
     if (place.kind === 'tip') return base;
 
-    const cacheKey = this.buildCacheKey(place.name, place.city, place.country);
+    const cacheKey = this.buildCacheKey(place.name, place.city, place.country, place.address);
     let lookup = cache.get(cacheKey);
     if (!lookup) {
       lookup = this.lookup(place, userId, signal);
@@ -146,9 +146,9 @@ export class GooglePlacesEnrichmentService {
     userId: string,
     signal?: AbortSignal
   ): Promise<GoogleEnrichmentResult | null> {
-    const queryKey = this.buildCacheKey(place.name, place.city, place.country);
+    const queryKey = this.buildCacheKey(place.name, place.city, place.country, place.address);
     const cached = await getOrLoadCachedJson<{ value: GoogleEnrichmentResult | null }>(
-      cacheKey('places-query', queryKey),
+      cacheKey('places-query:v2', queryKey),
       60 * 60 * 12,
       async () => {
         const sessionToken = randomUUID();
@@ -198,7 +198,7 @@ export class GooglePlacesEnrichmentService {
     signal?: AbortSignal,
   ): Promise<GoogleEnrichmentResult | null> {
     const cached = await getOrLoadCachedJson<{ value: GoogleEnrichmentResult | null }>(
-      cacheKey('places-details', placeId),
+      cacheKey('places-details:v2', placeId),
       60 * 60 * 24 * 7,
       async () => ({ value: await this.fetchDetails(placeId, sessionToken, userId, signal) }),
     );
@@ -336,7 +336,7 @@ export class GooglePlacesEnrichmentService {
     base.coords = result.coords;
     base.address = result.address;
     base.googlePlaceId = result.googlePlaceId;
-    if (result.types.length > 0) base.googleTypes = result.types;
+    if (result.types && result.types.length > 0) base.googleTypes = result.types;
 
     // Backfill only — NEVER overwrite non-null Gemini values
     if (!base.city && result.city) base.city = result.city;
@@ -349,9 +349,10 @@ export class GooglePlacesEnrichmentService {
   private buildCacheKey(
     name: string,
     city: string | null,
-    country: string | null
+    country: string | null,
+    address?: string | null
   ): string {
-    return `${name}|${city || ''}|${country || ''}`.toLowerCase();
+    return `${name}|${city || ''}|${country || ''}|${address || ''}`.toLowerCase();
   }
 
   private sleep(ms: number): Promise<void> {

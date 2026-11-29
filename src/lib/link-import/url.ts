@@ -2,8 +2,11 @@ import type { CanonicalSocialLink, LinkParseResult } from '@/types/link-import';
 
 const TIKTOK_SHORT_HOSTS = new Set(['tiktok.com', 'www.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com']);
 const TIKTOK_CONTENT_HOSTS = new Set(['tiktok.com', 'www.tiktok.com']);
-const INSTAGRAM_HOSTS = new Set(['instagram.com', 'www.instagram.com']);
-const TRACKING_KEYS = new Set(['_r', '_t', '_d', 'checksum', '_svg', 'igsh']);
+const INSTAGRAM_HOSTS = new Set([
+  'instagram.com', 'www.instagram.com', 'm.instagram.com',
+  'instagr.am', 'www.instagr.am',
+]);
+const TRACKING_KEYS = new Set(['_r', '_t', '_d', 'checksum', '_svg', 'igsh', 'igshid']);
 
 function normalizePlaceName(value: string): string | undefined {
   const name = value.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -135,13 +138,21 @@ function parseTikTok(url: URL, originalUrl: string): LinkParseResult {
 function parseInstagram(url: URL, originalUrl: string): LinkParseResult {
   if (!INSTAGRAM_HOSTS.has(url.hostname.toLowerCase())) return unsupported('Unsupported host');
   const segments = url.pathname.split('/').filter(Boolean);
-  if (segments.length !== 2) return unsupported('Unsupported Instagram link');
-  const kindPath = segments[0].toLowerCase();
-  const shortcode = decodePathPart(segments[1]);
+  const sharedRoute = segments[0]?.toLowerCase() === 'share' && segments.length === 3;
+  if (!sharedRoute && segments.length !== 2) return unsupported('Unsupported Instagram link');
+  const kindPath = sharedRoute ? `share/${segments[1].toLowerCase()}` : segments[0].toLowerCase();
+  const shortcode = decodePathPart(segments[sharedRoute ? 2 : 1]);
   if (!shortcode || !/^[A-Za-z0-9_-]{5,32}$/.test(shortcode)) return unsupported('Malformed Instagram post link');
-  if (kindPath !== 'p' && kindPath !== 'reel') return unsupported('Unsupported Instagram link');
-  const kind = kindPath === 'p' ? 'instagram-post' : 'instagram-reel';
-  return canonicalLink('instagram', kind, originalUrl, `https://www.instagram.com/${kindPath}/${shortcode}/`, {
+  const kind = kindPath === 'p' || kindPath === 'share/p'
+    ? 'instagram-post'
+    : kindPath === 'tv'
+      ? 'instagram-video'
+      : kindPath === 'reel' || kindPath === 'reels' || kindPath === 'share/reel' || kindPath === 'share/reels'
+        ? 'instagram-reel'
+        : null;
+  if (!kind) return unsupported('Unsupported Instagram link');
+  const canonicalPath = kind === 'instagram-post' ? 'p' : kind === 'instagram-video' ? 'tv' : 'reel';
+  return canonicalLink('instagram', kind, originalUrl, `https://www.instagram.com/${canonicalPath}/${shortcode}/`, {
     postId: shortcode,
   });
 }

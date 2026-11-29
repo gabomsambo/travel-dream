@@ -14,6 +14,11 @@ describe('parseSocialLink', () => {
     ['https://vt.tiktok.com/ZMxyz1234/', 'tiktok-short'],
     ['https://www.instagram.com/p/C8abcDEFghi/?igsh=abc&utm_source=share', 'instagram-post'],
     ['https://www.instagram.com/reel/C8abcDEFghi/?igsh=abc', 'instagram-reel'],
+    ['https://instagram.com/reels/C8abcDEFghi/?igshid=abc', 'instagram-reel'],
+    ['https://www.instagram.com/tv/C8abcDEFghi/', 'instagram-video'],
+    ['https://www.instagram.com/share/p/C8abcDEFghi/?igsh=abc', 'instagram-post'],
+    ['https://www.instagram.com/share/reel/C8abcDEFghi/?igsh=abc', 'instagram-reel'],
+    ['https://instagr.am/p/C8abcDEFghi/?igsh=abc', 'instagram-post'],
   ])('classifies %s as %s', (url, kind) => {
     const result = parseSocialLink(url);
     expect(result.supported).toBe(true);
@@ -59,6 +64,23 @@ describe('parseSocialLink', () => {
         needsResolution: true,
         canonicalUrl: 'https://www.tiktok.com/t/ZP9ypcSbqemMt-CSPsh/?poisharing=Ajuda',
       },
+    });
+  });
+
+  it('canonicalizes Instagram share variants to their shortcode and removes tracking values', () => {
+    expect(parseSocialLink('https://m.instagram.com/reels/C8abcDEFghi/?igsh=abc&igshid=def&utm_source=share'))
+      .toMatchObject({
+        supported: true,
+        link: {
+          platform: 'instagram',
+          kind: 'instagram-reel',
+          postId: 'C8abcDEFghi',
+          canonicalUrl: 'https://www.instagram.com/reel/C8abcDEFghi/',
+        },
+      });
+    expect(parseSocialLink('https://www.instagram.com/share/p/C8abcDEFghi/?igsh=abc')).toMatchObject({
+      supported: true,
+      link: { kind: 'instagram-post', postId: 'C8abcDEFghi', canonicalUrl: 'https://www.instagram.com/p/C8abcDEFghi/' },
     });
   });
 

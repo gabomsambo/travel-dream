@@ -6,7 +6,8 @@ export type LinkKind =
   | 'tiktok-place'
   | 'tiktok-short'
   | 'instagram-post'
-  | 'instagram-reel';
+  | 'instagram-reel'
+  | 'instagram-video';
 
 export interface CanonicalSocialLink {
   platform: LinkPlatform;
@@ -67,7 +68,7 @@ export interface LinkProviderResult {
   empty?: boolean;
   reason?: LinkProviderReason;
   /** In-memory only. `details` and provider history remain safe to persist. */
-  transient?: { imageRefs?: TikTokImageRef[] };
+  transient?: { imageRefs?: TikTokImageRef[]; previewImageUrl?: string };
 }
 
 export interface LinkProviderContext {

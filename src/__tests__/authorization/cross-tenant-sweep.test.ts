@@ -533,6 +533,9 @@ const ROUTES: Record<string, Partial<Record<Method, Entry>>> = {
   'tiktok/diagnostic': {
     GET: { exempt: 'System measurement route authenticated by CRON_SECRET; it reads no tenant data and stores no result.' },
   },
+  'instagram/diagnostic': {
+    GET: { exempt: 'System measurement route authenticated by CRON_SECRET; it reads no tenant data and stores no result.' },
+  },
 
   // --- library (hearts and saved views) -----------------------------------
   'library/hearts': {

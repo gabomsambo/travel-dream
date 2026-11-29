@@ -42,6 +42,12 @@ export function tiktokReaderMessage(reason: string | undefined, errored: boolean
   return null;
 }
 
+/** Instagram page reads often hit a login wall, so keep the recovery instruction short. */
+export function instagramReaderMessage(reason: string | undefined, errored: boolean): string | null {
+  if (!reason && !errored) return null;
+  return "Couldn't read Instagram, paste the caption.";
+}
+
 /** Recent social links and their own user's extracted places for the Inbox. */
 export async function getInboxLinkItems(userId: string): Promise<InboxLinkItem[]> {
   const tdb = forUser(userId);
@@ -82,6 +88,7 @@ export async function getInboxLinkItems(userId: string): Promise<InboxLinkItem[]
     const title = details?.title ?? source.meta?.title ?? null;
     const author = details?.author ?? source.meta?.author ?? null;
     const pageProvider = link.providers.find((provider) => provider.provider === 'tiktok-page');
+    const instagramProvider = link.providers.find((provider) => provider.provider === 'instagram-preview');
     const importState = link.tiktokPhotoImport;
     const hasHelpfulContext = Boolean(
       link.captionText?.trim() || details?.caption?.trim() || title?.trim() || placeName?.trim()
@@ -100,7 +107,7 @@ export async function getInboxLinkItems(userId: string): Promise<InboxLinkItem[]
       resolutionStatus: link.resolution.status,
       readerMessage: link.platform === 'tiktok'
         ? tiktokReaderMessage(pageProvider?.reason, pageProvider?.status === 'error')
-        : null,
+        : instagramReaderMessage(instagramProvider?.reason, instagramProvider?.status === 'error'),
       contentKind: details?.contentKind ?? null,
       photoImportStatus: importState?.status ?? null,
       photoImportRequestedAt: importState?.requestedAt ?? null,

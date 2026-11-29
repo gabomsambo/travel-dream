@@ -40,6 +40,7 @@ jest.mock('@/lib/rate-limit', () => ({
 
 import { getCurrentUser } from '@/lib/auth-helpers';
 import { checkRateLimit } from '@/lib/rate-limit';
+import { enrichLinkDetails } from '@/lib/link-import/details';
 
 const POST_URL = 'https://www.instagram.com/p/C8abcDEFghi/';
 
@@ -215,6 +216,29 @@ describe('POST /share-target (confirm)', () => {
     expect(await readCell('SELECT user_id FROM sources WHERE id = ?', [sourceId])).toBe(ALICE.id);
     expect(await readCell('SELECT uri FROM sources WHERE id = ?', [sourceId])).toBe(POST_URL);
     expect(await aliceLinkCount()).toBe(before + 1);
+  });
+
+  it('routes a shared Instagram post through preview enrichment before saving it', async () => {
+    (enrichLinkDetails as jest.Mock).mockResolvedValueOnce({
+      details: {
+        caption: 'A quiet beach in Menorca',
+        title: 'Menorca coast on Instagram',
+        author: 'Island Notes',
+        authorHandle: 'islandnotes',
+      },
+      providers: [{ provider: 'instagram-preview', status: 'ok', details: { authorHandle: 'islandnotes' }, fetchedAt: '2026-11-29T00:00:00.000Z' }],
+    });
+
+    const res = await confirm({ url: `${POST_URL}?igsh=share-token` });
+    const sourceId = res.location?.searchParams.get('link') ?? '';
+    expect(res.location?.searchParams.get('shared')).toBe('saved');
+    expect(enrichLinkDetails).toHaveBeenCalledWith(
+      expect.objectContaining({ platform: 'instagram', kind: 'instagram-post', postId: 'C8abcDEFghi' }),
+      undefined,
+      { userId: ALICE.id },
+    );
+    expect(String(await readCell('SELECT ocr_text FROM sources WHERE id = ?', [sourceId])))
+      .toContain('A quiet beach in Menorca');
   });
 
   it('accepts a POST that carries a matching Origin header but no fetch metadata', async () => {

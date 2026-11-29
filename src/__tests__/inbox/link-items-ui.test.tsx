@@ -30,6 +30,26 @@ it('shows a TikTok label and explains that adding a caption or photos can help',
   expect(screen.getByRole('button', { name: 'Save a link' })).toBeInTheDocument();
 });
 
+it('shows the Instagram label, active read status, and caption fallback', () => {
+  const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
+  const instagram: InboxLinkItem = {
+    ...noContextLink,
+    id: 'src_instagram',
+    url: 'https://www.instagram.com/reel/C8abcDEFghi/',
+    platform: 'instagram',
+    kind: 'instagram-reel',
+    processingStatus: 'queued',
+    readerMessage: "Couldn't read Instagram, paste the caption.",
+    resolutionStatus: 'not-needed',
+  };
+  render(<InboxScreen model={model} linkItems={[instagram]} />);
+
+  expect(screen.getByText('Instagram · reel')).toBeInTheDocument();
+  expect(screen.getByText('Reading Instagram post…')).toBeInTheDocument();
+  expect(screen.getByText("Couldn't read Instagram, paste the caption.")).toBeInTheDocument();
+  expect(screen.getByText('Paste the caption or add photos from your gallery to help find places.')).toBeInTheDocument();
+});
+
 it('offers the photo import for a post the reader detected as a carousel', () => {
   const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
   const carousel: InboxLinkItem = {

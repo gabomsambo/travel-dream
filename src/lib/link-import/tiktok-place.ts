@@ -34,11 +34,12 @@ export function withTikTokTaggedPlace(
     const places = [...extraction.places]
     const existing = places[existingIndex]
     const replacingArea = AREA_KINDS.has(existing.kind)
+    const taggedAddress = details?.placeAddress
     places[existingIndex] = {
       ...existing,
       kind: replacingArea ? kind : existing.kind,
-      address: details?.placeAddress ?? existing.address,
-      ...(replacingArea ? { city: null } : {}),
+      address: taggedAddress ?? existing.address,
+      ...(replacingArea || taggedAddress ? { city: null } : {}),
     }
     return { ...extraction, places }
   }

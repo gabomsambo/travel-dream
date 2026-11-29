@@ -719,7 +719,7 @@ describe('processQueue', () => {
       placeName: 'Hyatt Vivid Grand Island resort hotel',
       placeAddress: 'Blvd. Kukulcan Km.16.5, Cancún, Q.R., Mexico',
       placeCategory: 'Accommodation',
-      placeCity: 'Cancún',
+      placeCity: 'Benito Juárez',
     };
     queueOf(source);
     (tiktokPageProvider.getDetails as jest.Mock).mockResolvedValue({ details });
@@ -729,7 +729,7 @@ describe('processQueue', () => {
     });
     mockExtractFromText.mockResolvedValue({ ...createMockExtractionResult(), places: [] });
     mockEnrichPlaces.mockImplementation(async (places: Array<Record<string, unknown>>) => places.map((place) => ({
-      ...place, coords: null, address: null, googlePlaceId: null,
+      ...place, coords: { lat: 21.0833, lon: -86.7833 }, city: 'Cancún', address: null, googlePlaceId: 'ChIJ_hyatt',
     })));
 
     const result = await processQueue({ workerId: 'w_tiktok_poi' });
@@ -741,9 +741,15 @@ describe('processQueue', () => {
         kind: 'hotel',
         city: 'Cancún',
         address: details.placeAddress,
+        coords: { lat: 21.0833, lon: -86.7833 },
       })],
       source.id,
       source.userId,
+    );
+    expect(mockEnrichPlaces).toHaveBeenCalledWith(
+      [expect.objectContaining({ name: details.placeName, address: details.placeAddress, city: null })],
+      source.userId,
+      expect.any(AbortSignal),
     );
   });
 

@@ -76,6 +76,10 @@ function JobActions({
   )
 }
 
+function jobTitle(job: ActivityJob): string {
+  return job.kind === 'tiktok-photo-import' ? 'TikTok photo import' : 'Mass upload'
+}
+
 export function ActivityBell() {
   const router = useRouter()
   const { jobs, connectionState, acknowledge } = useActivityJobs()
@@ -137,7 +141,7 @@ export function ActivityBell() {
               className="w-full rounded-md px-2 py-2 text-left hover:bg-accent hover:text-accent-foreground"
               onClick={() => router.push(job.href)}
             >
-              <p className="text-sm font-medium">Mass upload</p>
+              <p className="text-sm font-medium">{jobTitle(job)}</p>
               <p className="text-xs text-muted-foreground">{job.summary}</p>
             </button>
           ))}
@@ -151,7 +155,7 @@ export function ActivityBell() {
                   acknowledge(job.id)
                 }}
               >
-                <p className="text-sm font-medium">Mass upload</p>
+                <p className="text-sm font-medium">{jobTitle(job)}</p>
                 <p className="text-xs text-muted-foreground">{job.summary}</p>
               </button>
               <JobActions

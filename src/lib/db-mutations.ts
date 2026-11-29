@@ -2059,7 +2059,7 @@ export async function createPlacesFromPipeline(
           }
         : undefined;
       const knownPhotoPlaceIds: string[] = source.type === 'screenshot'
-        ? Array.from(new Set<string>(meta?.tiktokPhotoImport?.knownPlaceIds ?? []))
+        ? Array.from(new Set<string>(meta?.tiktokPhotoImport?.knownPlaceIds ?? [])).slice(0, 1)
         : [];
       if (screenshotUri && knownPhotoPlaceIds.length > 0) {
         // A carousel already linked to places by its post should not mint a
@@ -2086,6 +2086,12 @@ export async function createPlacesFromPipeline(
           ));
           const priorPhotoPlaceIds = new Set<string>(priorPhotoLinks.map((attachment: { placeId: string }) => attachment.placeId));
           const newPhotos = knownPlaces.filter((place) => !priorPhotoPlaceIds.has(place.id));
+          const [primary] = meta?.tiktokPhotoImport?.index === 0
+            ? await tx.select({ id: attachments.id }).from(attachments).where(and(
+                eq(attachments.placeId, knownPlaces[0].id),
+                eq(attachments.isPrimary, 1),
+              )).limit(1)
+            : [];
           if (newPhotos.length > 0) await tx.insert(attachments).values(newPhotos.map((place) => ({
             placeId: place.id,
             type: 'photo' as const,
@@ -2094,7 +2100,7 @@ export async function createPlacesFromPipeline(
             mimeType: meta?.uploadInfo?.mimeType || 'image/jpeg',
             fileSize: meta?.uploadInfo?.fileSize || null,
             thumbnailUri: meta?.uploadInfo?.thumbnailPath || meta?.massUpload?.thumbnailUrl || null,
-            isPrimary: 0,
+            isPrimary: place.id === knownPlaces[0].id && meta?.tiktokPhotoImport?.index === 0 && !primary ? 1 : 0,
             ...(tiktokAttribution ? { source: 'tiktok' as const, attribution: tiktokAttribution } : {}),
           })));
           await tx.update(sourcesCurrentSchema)

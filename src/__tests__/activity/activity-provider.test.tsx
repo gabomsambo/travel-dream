@@ -124,6 +124,28 @@ describe('ActivityProvider', () => {
     expect(mockedToast).not.toHaveBeenCalled()
   })
 
+  it('discovers a TikTok photo session and shows photo progress in the bell', async () => {
+    mockNetwork({
+      sessions: [{
+        id: SESSION_ID,
+        status: 'active',
+        startedAt: new Date().toISOString(),
+        meta: { uploadedFiles: ['src_1', 'src_2'], activityKind: 'tiktok-photo-import' },
+      }],
+      status: statusPayload({ queued: 6, completed: 2 }, 8, 1),
+    })
+
+    render(
+      <ActivityProvider ownerUserId="user_a">
+        <ActivityBell />
+      </ActivityProvider>
+    )
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Activity, 1 in progress' }))
+    expect(await screen.findByText('TikTok photo import')).toBeInTheDocument()
+    expect(screen.getByText('Reading 2 of 8 photos')).toBeInTheDocument()
+  })
+
   it('keeps polling a batch that is still trying and does not announce it', async () => {
     mockNetwork({
       status: statusPayload({ completed: 487, failed: 9, stalled: 4 }, 500, 118),

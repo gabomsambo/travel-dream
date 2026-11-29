@@ -204,6 +204,7 @@ export class GeminiExtractionService {
     const prompt = `You are extracting travel places from text the user saved from a ${platform}.\n\n` +
       'Identify only specific places that are explicitly named in the text. The URL, creator handle, and platform by themselves are not place evidence. ' +
       'Do not open or infer information from links. Do not invent a city, country, or description. ' +
+      'For social-link text, extract specific named venues only; use city, region, district, neighborhood, and country names as location context, never as place entries. ' +
       'If the text does not name an identifiable destination or venue, return an empty places array.\n\n' +
       'Return ONLY valid JSON in this structure: {"places":[{"name":"Place Name","kind":"landmark","city":null,"country":null,"admin":null,"description":null,"tags":[],"vibes":[],"confidence":0.5,"price_level":null,"best_time":null,"activities":[],"cuisine":[],"amenities":[],"practicalInfo":null,"recommendedBy":null}],"imageContext":null}\n\n' +
       `Saved link context:\n${text}`;

@@ -181,6 +181,15 @@ async function attachPrivatePhoto(placeId: string, attachmentId: string, url: st
   });
 }
 
+async function insertPlace(id: string, name: string, kind: string, city: string | null = 'Lisbon', country: string | null = 'Portugal') {
+  const { client } = require('@/db') as { client: { execute: (q: { sql: string; args: unknown[] }) => Promise<unknown> } };
+  const now = new Date().toISOString();
+  await client.execute({
+    sql: `INSERT INTO places (id,user_id,name,kind,city,country,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)`,
+    args: [id, ALICE.id, name, kind, city, country, now, now],
+  });
+}
+
 describe('TikTok private photo routes', () => {
   const priorEnv = {
     enabled: process.env.TIKTOK_PAGE_FETCH_ENABLED,
@@ -285,6 +294,8 @@ describe('TikTok private photo routes', () => {
     expect(put).toHaveBeenCalledTimes(1);
     expect(String((global.fetch as jest.Mock).mock.calls[0][0])).toContain('p16-sign.tiktokcdn.com');
 
+    const responseBody = await response.json() as { sessionId: string; sourceIds: string[] };
+
     const { client } = require('@/db') as { client: { execute: (q: { sql: string; args: unknown[] }) => Promise<{ rows: Record<string, unknown>[] }> } };
     const rows = await client.execute({
       sql: `SELECT user_id, type, uri, processing_status, meta FROM sources WHERE id != ? AND user_id = ?`,
@@ -294,11 +305,50 @@ describe('TikTok private photo routes', () => {
     expect(imported).toMatchObject({ user_id: ALICE.id, type: 'screenshot', processing_status: 'queued' });
     expect(JSON.stringify(imported?.meta)).toContain('@alicecreator');
     expect(JSON.stringify(imported?.meta)).toContain(ALICE_TIKTOK_LINK);
+    const savedPhotoMeta = JSON.parse(String(imported?.meta)) as { uploadInfo?: { sessionId?: string }; tiktokPhotoImport?: { sessionId?: string } };
+    expect(savedPhotoMeta.uploadInfo?.sessionId).toBe(responseBody.sessionId);
     const allUsers = await client.execute({
       sql: `SELECT user_id FROM sources WHERE type = 'screenshot' AND processing_status = 'queued'`,
       args: [],
     });
     expect(allUsers.rows.every((row) => row.user_id === ALICE.id)).toBe(true);
+    const parent = await client.execute({ sql: 'SELECT meta FROM sources WHERE id = ?', args: ['src_alice_link'] });
+    const parentLink = JSON.parse(String(parent.rows[0].meta)).link;
+    expect(parentLink.tiktokPhotoImport).toMatchObject({ sessionId: responseBody.sessionId, sourceIds: responseBody.sourceIds });
+    const session = await client.execute({ sql: 'SELECT user_id, file_count, status, meta FROM upload_sessions WHERE id = ?', args: [responseBody.sessionId] });
+    expect(session.rows[0]).toMatchObject({ user_id: ALICE.id, file_count: responseBody.sourceIds.length, status: 'active' });
+    expect(JSON.parse(String(session.rows[0].meta))).toMatchObject({
+      uploadedFiles: responseBody.sourceIds,
+      activityKind: 'tiktok-photo-import',
+    });
+  });
+
+  it('assigns imported photos only to the tagged specific place and its queue session', async () => {
+    await insertLinkSource('src_alice_link', ALICE.id, ALICE_TIKTOK_LINK, 'alicecreator', '7694185850497666335');
+    await insertPlace('plc_portugal', 'Portugal', 'city', null, null);
+    await insertPlace('plc_manteigaria', 'Manteigaria', 'cafe');
+    await insertPlace('plc_hotel_aurora', 'Hotel Aurora', 'hotel');
+    const { client } = require('@/db') as { client: { execute: (q: { sql: string; args: unknown[] }) => Promise<{ rows: Record<string, unknown>[] }> } };
+    const parent = await client.execute({ sql: 'SELECT meta FROM sources WHERE id = ?', args: ['src_alice_link'] });
+    const meta = JSON.parse(String(parent.rows[0].meta));
+    meta.massUpload = { extraction: { places: [{ name: 'Manteigaria' }, { name: 'Hotel Aurora' }] } };
+    await client.execute({ sql: 'UPDATE sources SET meta = ? WHERE id = ?', args: [JSON.stringify(meta), 'src_alice_link'] });
+    for (const placeId of ['plc_portugal', 'plc_manteigaria', 'plc_hotel_aurora']) {
+      await client.execute({ sql: 'INSERT INTO sources_to_places (source_id,place_id) VALUES (?,?)', args: ['src_alice_link', placeId] });
+    }
+    (tiktokPageProvider.getDetails as jest.Mock).mockResolvedValue({
+      details: { title: 'A carousel', authorHandle: 'alicecreator', contentKind: 'photo', placeName: 'Hotel Aurora' },
+      transient: { imageRefs: [{ url: 'https://p16-sign.tiktokcdn.com/photo.jpg?x-expires=1900000000', expiresAt: 1_900_000_000_000 }] },
+    });
+
+    const response = await importPhotos(new NextRequest('https://tabidreams.com/api/inbox/links/src_alice_link/import-photos', { method: 'POST' }) as never, {
+      params: Promise.resolve({ sourceId: 'src_alice_link' }),
+    });
+
+    expect(response.status).toBe(200);
+    const payload = await response.json() as { sourceIds: string[] };
+    const imported = await client.execute({ sql: 'SELECT meta FROM sources WHERE id = ?', args: [payload.sourceIds[0]] });
+    expect(JSON.parse(String(imported.rows[0].meta)).tiktokPhotoImport.knownPlaceIds).toEqual(['plc_hotel_aurora']);
   });
 
   it('does not store a country hashtag in the slide context sent to the image reader', async () => {

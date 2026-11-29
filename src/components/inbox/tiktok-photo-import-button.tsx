@@ -3,9 +3,11 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { isTikTokPhotoImportStale } from '@/lib/link-import/tiktok-photo-import'
+import { useActivityJobs } from '@/components/activity/activity-provider'
 
 export function TikTokPhotoImportButton({
   sourceId,
+  sessionId = null,
   status,
   requestedAt = null,
   count = 0,
@@ -16,6 +18,7 @@ export function TikTokPhotoImportButton({
   placeSetPending = false,
 }: {
   sourceId: string
+  sessionId?: string | null
   status: 'importing' | 'imported' | 'failed' | null
   requestedAt?: string | null
   count?: number
@@ -26,6 +29,7 @@ export function TikTokPhotoImportButton({
   placeSetPending?: boolean
 }) {
   const router = useRouter()
+  const { observeSession } = useActivityJobs()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [imported, setImported] = useState<number | null>(status === 'imported' ? count : null)
@@ -56,9 +60,11 @@ export function TikTokPhotoImportButton({
       const response = await fetch(`/api/inbox/links/${encodeURIComponent(sourceId)}/import-photos`, {
         method: 'POST',
       })
-      const payload = await response.json() as { error?: string; imported?: number }
+      const payload = await response.json() as { error?: string; imported?: number; sessionId?: string }
       if (!response.ok) throw new Error(payload.error || 'Could not import these photos.')
       setImported(payload.imported ?? 0)
+      const activitySessionId = payload.sessionId ?? sessionId
+      if (activitySessionId) observeSession(activitySessionId, 'tiktok-photo-import')
       router.refresh()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not import these photos.')

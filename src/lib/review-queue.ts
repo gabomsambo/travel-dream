@@ -54,6 +54,8 @@ interface QueueSource {
   extractionNames: string[]
   tiktokPhotoTitle: string | null
   tiktokPhotoPostUrl: string | null
+  linkPlatform: string | null
+  linkKind: string | null
 }
 
 /** Another place found in the same screenshot, including the one on screen. */
@@ -106,6 +108,17 @@ function sourceName(source: QueueSource | null): string | null {
 function screenshotUri(source: { type: string; uri: string } | null | undefined): string | null {
   if (!source || source.type !== 'screenshot') return null
   return source.uri || null
+}
+
+function sourceEvidenceLabel(source: QueueSource | null): string {
+  if (source?.tiktokPhotoPostUrl) return 'From this TikTok post'
+  if (source?.type === 'url' && source.linkPlatform === 'instagram') {
+    return source.linkKind === 'instagram-reel' || source.linkKind === 'instagram-video'
+      ? 'From this Instagram reel'
+      : 'From this Instagram post'
+  }
+  if (source?.type === 'url' && source.linkPlatform === 'tiktok') return 'From this TikTok post'
+  return 'From your screenshot'
 }
 
 function nameFromSourceMeta(meta: { title?: string; tiktokPhotoImport?: { postUrl?: string }; uploadInfo?: { originalName?: string; filename?: string }; filename?: string } | null): string | null {
@@ -181,6 +194,8 @@ async function loadReviewEntries(userId: string, uploadSessionId?: string): Prom
         extractionPlaces: sql<unknown>`json_extract(${sources.meta}, '$.massUpload.extraction.places')`,
         tiktokPhotoTitle: sql<string | null>`json_extract(${sources.meta}, '$.title')`,
         tiktokPhotoPostUrl: sql<string | null>`json_extract(${sources.meta}, '$.tiktokPhotoImport.postUrl')`,
+        linkPlatform: sql<string | null>`json_extract(${sources.meta}, '$.link.platform')`,
+        linkKind: sql<string | null>`json_extract(${sources.meta}, '$.link.kind')`,
       }, inArray(sources.id, sourceIds))
     : []
   const sourcesById = new Map(sourceRows.map((source) => [source.id, {
@@ -195,6 +210,8 @@ async function loadReviewEntries(userId: string, uploadSessionId?: string): Prom
     extractionNames: namesFromPlaces(source.extractionPlaces),
     tiktokPhotoTitle: textOrNull(source.tiktokPhotoTitle),
     tiktokPhotoPostUrl: textOrNull(source.tiktokPhotoPostUrl),
+    linkPlatform: textOrNull(source.linkPlatform),
+    linkKind: textOrNull(source.linkKind),
   } satisfies QueueSource]))
   const sourcesByPlace = new Map<string, QueueSource[]>()
   for (const link of links) {
@@ -234,7 +251,7 @@ async function loadReviewEntries(userId: string, uploadSessionId?: string): Prom
       extractionIndex: source ? orderBySource.get(source.id)?.get(row.id) ?? null : null,
       screenshotUrl: shotUri,
       screenshotName: shotUri ? name : null,
-      evidenceLabel: source?.tiktokPhotoPostUrl ? 'From this TikTok post' : 'From your screenshot',
+      evidenceLabel: sourceEvidenceLabel(source),
       screenshotCreatedAt: shotUri ? (source?.createdAt ?? null) : null,
       uploadLabel: name ?? 'your upload',
       kind: row.kind,

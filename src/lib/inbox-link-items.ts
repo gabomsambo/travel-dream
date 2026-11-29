@@ -25,6 +25,7 @@ export interface InboxLinkItem {
   photoImportStatus?: 'importing' | 'imported' | 'failed' | null;
   /** When the current import was requested; lets the Inbox offer a retry once an `importing` one has gone stale. */
   photoImportRequestedAt?: string | null;
+  photoImportSessionId?: string | null;
   photoImportCount?: number;
   photoReadCompleted: number;
   photoReadFailed: number;
@@ -52,10 +53,10 @@ export function tiktokReaderMessage(reason: string | undefined, errored: boolean
 /** Instagram page reads often hit a login wall, so keep the recovery instruction short. */
 export function instagramReaderMessage(reason: string | undefined, errored: boolean): string | null {
   if (reason === 'gone') return "Couldn't read Instagram because the post is no longer available.";
-  if (errored) return "Couldn't read Instagram, paste the caption.";
+  if (errored) return 'Could not read Instagram. Add the caption below to try again.';
   if (reason === 'transient' || reason === 'throttled' || reason === 'safety_unavailable') return null;
   if (!reason) return null;
-  return "Couldn't read Instagram, paste the caption.";
+  return 'Could not read Instagram. Add the caption below to try again.';
 }
 
 /** Recent social links and their own user's extracted places for the Inbox. */
@@ -117,6 +118,12 @@ export async function getInboxLinkItems(userId: string): Promise<InboxLinkItem[]
       ...(source.meta?.massUpload?.outcome?.linked ?? []).map((place) => place.placeId),
     ]);
     const livePlaceIds = new Set(linkedPlaces.map((place) => place.id));
+    const extraction: unknown = source.meta?.massUpload?.extraction;
+    const extractionPlaces = extraction && typeof extraction === 'object' && 'places' in extraction
+      ? extraction.places
+      : null;
+    const hasFoundPlaces = linkedPlaces.length > 0 || (Array.isArray(extractionPlaces) && extractionPlaces.length > 0);
+    const waitingOnRead = ['uploaded', 'queued', 'extracting', 'enriching', 'stalled'].includes(source.processingStatus ?? 'pending');
     const hasHelpfulContext = Boolean(
       link.captionText?.trim() || details?.caption?.trim() || title?.trim() || placeName?.trim()
     );
@@ -132,7 +139,7 @@ export async function getInboxLinkItems(userId: string): Promise<InboxLinkItem[]
       placeName,
       hasHelpfulContext,
       resolutionStatus: link.resolution.status,
-      readerMessage: link.platform === 'tiktok'
+      readerMessage: waitingOnRead || hasFoundPlaces ? null : link.platform === 'tiktok'
         ? tiktokReaderMessage(pageProvider?.reason, pageProvider?.status === 'error')
         : link.kind === 'instagram-share' && link.resolution.status === 'unresolved'
           // A share link that never reached its post had no preview read at all.
@@ -141,6 +148,7 @@ export async function getInboxLinkItems(userId: string): Promise<InboxLinkItem[]
       contentKind: details?.contentKind ?? null,
       photoImportStatus: importState?.status ?? null,
       photoImportRequestedAt: importState?.requestedAt ?? null,
+      photoImportSessionId: importState?.sessionId ?? null,
       photoImportCount: photoSourceIds.length > 0 ? existingPhotoSourceIds.length : importState?.count ?? 0,
       photoReadCompleted: existingPhotoSourceIds.filter((id) => photoStatus.get(id) === 'completed').length,
       photoReadFailed: existingPhotoSourceIds.filter((id) => photoStatus.get(id) === 'failed').length,

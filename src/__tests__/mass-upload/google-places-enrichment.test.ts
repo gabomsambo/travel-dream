@@ -67,6 +67,7 @@ function makeDetailsResponse(overrides: Record<string, unknown> = {}) {
       place_id: 'ChIJ_test_id',
       formatted_address: '2 Chome-2-1 Dogenzaka, Shibuya City, Tokyo 150-0043, Japan',
       geometry: { location: { lat: 35.6595, lng: 139.7004 } },
+      types: ['establishment', 'point_of_interest'],
       address_components: [
         { long_name: 'Tokyo', short_name: 'Tokyo', types: ['locality', 'political'] },
         { long_name: 'Japan', short_name: 'JP', types: ['country', 'political'] },
@@ -259,6 +260,35 @@ describe('GooglePlacesEnrichmentService', () => {
       const sessionToken = new URL(autocompleteUrl).searchParams.get('sessiontoken');
       expect(sessionToken).toBeTruthy();
       expect(new URL(detailsUrl).searchParams.get('sessiontoken')).toBe(sessionToken);
+      expect(new URL(detailsUrl).searchParams.get('fields')).toContain('type');
+    });
+
+    it('uses a tagged street address for the pin lookup and retains Google result types', async () => {
+      const address = 'Blvd. Kukulcan Km.16.5, Cancún, Q.R., Mexico';
+      const place = makePlace({
+        name: 'Hyatt Vivid Grand Island resort hotel',
+        city: null,
+        country: null,
+        address,
+      });
+      mockFetchSequence(
+        makeAutocompleteResponse(),
+        makeDetailsResponse({
+          types: ['lodging', 'point_of_interest', 'establishment'],
+          geometry: { location: { lat: 21.0833, lng: -86.7833 } },
+        }),
+      );
+
+      const promise = service.enrichPlaces([place]);
+      await jest.runAllTimersAsync();
+      const [result] = await promise;
+
+      const autocompleteUrl = new URL((global.fetch as jest.Mock).mock.calls[0][0]);
+      expect(autocompleteUrl.searchParams.get('input')).toBe(`${place.name}, ${address}`);
+      expect(result).toMatchObject({
+        coords: { lat: 21.0833, lon: -86.7833 },
+        googleTypes: ['lodging', 'point_of_interest', 'establishment'],
+      });
     });
   });
 

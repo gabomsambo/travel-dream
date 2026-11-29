@@ -3,6 +3,8 @@ import {
   activityJobsStorageKey,
   formatActiveSummary,
   formatCompleteSummary,
+  formatPhotoImportActiveSummary,
+  formatPhotoImportCompleteSummary,
   parsePersistedJobs,
   persistableJobs,
   readPersistedJobs,
@@ -61,6 +63,30 @@ describe('activity job copy', () => {
         placesCreated: 1,
       })
     ).toBe('500 processed · 1 place found')
+  })
+
+  it('uses photo-specific summaries and keeps photo jobs linked to the Inbox', () => {
+    expect(formatPhotoImportActiveSummary({
+      counts: { ...emptyMassUploadCounts, completed: 2, queued: 6 },
+      total: 8,
+    })).toBe('Reading 2 of 8 photos')
+    expect(formatPhotoImportCompleteSummary({
+      counts: { ...emptyMassUploadCounts, completed: 7, failed: 1 },
+      total: 8,
+    })).toBe('7 of 8 photos read · 1 failed')
+    const job = toActivityJob(
+      'session_photos',
+      { ...emptyMassUploadCounts, queued: 6, completed: 2 },
+      8,
+      1,
+      null,
+      false,
+      undefined,
+      true,
+      undefined,
+      'tiktok-photo-import',
+    )
+    expect(job).toMatchObject({ kind: 'tiktok-photo-import', href: '/inbox' })
   })
 })
 

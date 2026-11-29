@@ -1,0 +1,73 @@
+import { filterSocialLinkEnrichedPlaces, filterSocialLinkPlaces, isGoogleAreaResult, selectTikTokPhotoPlace } from '@/lib/link-import/place-filter'
+import type { GeminiExtractedPlace, PipelinePlace } from '@/types/extraction-pipeline'
+
+function place(overrides: Partial<GeminiExtractedPlace> = {}): GeminiExtractedPlace {
+  return {
+    name: 'Convent of Christ',
+    kind: 'landmark',
+    city: 'Tomar',
+    country: 'Portugal',
+    admin: 'Center of Portugal',
+    description: null,
+    tags: null,
+    vibes: null,
+    confidence: 0.9,
+    price_level: null,
+    best_time: null,
+    activities: null,
+    cuisine: null,
+    amenities: null,
+    practicalInfo: null,
+    recommendedBy: null,
+    ...overrides,
+  }
+}
+
+function enrichedPlace(overrides: Partial<PipelinePlace> = {}): PipelinePlace {
+  return {
+    ...place(),
+    coords: null,
+    address: null,
+    googlePlaceId: null,
+    ...overrides,
+  }
+}
+
+it('drops countries, cities, districts and area names before enrichment while keeping venue context', () => {
+  const result = filterSocialLinkPlaces([
+    place({ name: 'Portugal', kind: 'landmark', city: null, country: null, admin: null }),
+    place({ name: 'Tomar', kind: 'city', city: 'Tomar' }),
+    place({ name: 'Ajuda', kind: 'neighborhood', city: 'Lisbon' }),
+    place({ name: 'Algarve', kind: 'district' as GeminiExtractedPlace['kind'], city: 'Faro' }),
+    place({ name: 'Center of Portugal', kind: 'landmark', admin: 'Center of Portugal' }),
+    place({ name: 'Convent of Christ', kind: 'landmark', city: 'Tomar', country: 'Portugal' }),
+  ])
+
+  expect(result.map((item) => item.name)).toEqual(['Convent of Christ'])
+  expect(result[0]).toMatchObject({ city: 'Tomar', country: 'Portugal' })
+})
+
+it('selects the tagged venue first, then extraction order, and ignores area rows', () => {
+  const places = [
+    { id: 'plc_country', name: 'Portugal', kind: 'city', city: null, admin: null, country: null },
+    { id: 'plc_cafe', name: 'Manteigaria', kind: 'cafe', city: 'Lisbon', country: 'Portugal', admin: null },
+    { id: 'plc_hotel', name: 'Hotel Aurora', kind: 'hotel', city: 'Lisbon', country: 'Portugal', admin: null },
+  ]
+
+  expect(selectTikTokPhotoPlace(places, 'Hotel Aurora', ['Manteigaria', 'Hotel Aurora'])?.id).toBe('plc_hotel')
+  expect(selectTikTokPhotoPlace(places, null, ['Manteigaria', 'Hotel Aurora'])?.id).toBe('plc_cafe')
+  expect(selectTikTokPhotoPlace(places, null, [])?.id).toBe('plc_cafe')
+})
+
+it('drops Google locality and administrative results before duplicate matching', () => {
+  expect(isGoogleAreaResult(['political', 'administrative_area_level_1'])).toBe(true)
+  expect(isGoogleAreaResult(['political', 'locality'])).toBe(true)
+  expect(isGoogleAreaResult(['lodging', 'point_of_interest', 'establishment'])).toBe(false)
+
+  const result = filterSocialLinkEnrichedPlaces([
+    enrichedPlace({ name: 'Algarve', googleTypes: ['political', 'administrative_area_level_1'] }),
+    enrichedPlace({ name: 'Loulé Market', googleTypes: ['market', 'point_of_interest', 'establishment'] }),
+  ])
+
+  expect(result.map((item) => item.name)).toEqual(['Loulé Market'])
+})

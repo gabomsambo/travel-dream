@@ -240,28 +240,49 @@ export function Links({ place }: { place: PlaceWithRelations }) {
 
 export function Sources({ place }: { place: PlaceWithRelations }) {
   if (place.sources.length === 0) return null
+  const groupedSources: Array<{ source: PlaceWithRelations['sources'][number]; photoCount: number }> = []
+  const photoGroups = new Map<string, number>()
+  for (const source of place.sources) {
+    const postUrl = source.meta?.tiktokPhotoImport?.postUrl
+    if (!postUrl) {
+      groupedSources.push({ source, photoCount: 0 })
+      continue
+    }
+    const prior = photoGroups.get(postUrl)
+    if (prior !== undefined) {
+      groupedSources[prior].photoCount += 1
+      continue
+    }
+    photoGroups.set(postUrl, groupedSources.length)
+    groupedSources.push({ source, photoCount: 1 })
+  }
   return (
     <section aria-labelledby="place-sources">
       <SectionHeader eyebrow="Where you found it" title="Sources" id="place-sources" />
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        {place.sources.map((source) => {
+        {groupedSources.map(({ source, photoCount }) => {
           const { title, detail, url } = describeSource(source)
-          const Icon = source.type === "screenshot" ? ImageIcon : source.type === "url" ? Link2 : FileText
+          const groupedPhotoPost = photoCount > 0
+          const displayTitle = groupedPhotoPost ? `TikTok post · ${photoCount} ${photoCount === 1 ? 'photo' : 'photos'}` : title
+          const caption = source.type === 'url'
+            ? source.meta?.link?.captionText?.trim() || source.meta?.link?.details?.caption?.trim() || null
+            : source.ocrText?.trim() || null
+          const Icon = groupedPhotoPost ? Images : source.type === "screenshot" ? ImageIcon : source.type === "url" ? Link2 : FileText
           return (
             <div key={source.id} className="flex min-w-0 gap-3 rounded-2xl border p-3">
               <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-secondary">
                 <Icon className="h-5 w-5 text-muted-foreground" aria-hidden />
               </span>
               <div className="min-w-0 text-sm">
-                <p className="font-medium">{title}</p>
+                <p className="font-medium">{displayTitle}</p>
                 {detail.length > 0 && <p className="break-words text-xs text-muted-foreground">{detail.join(" · ")}</p>}
                 {url && safeExternalUrl(url) && (
                   <a href={safeExternalUrl(url)!} target="_blank" rel="noopener noreferrer" className="mt-1 block truncate text-xs text-primary hover:underline">
                     {url}
                   </a>
                 )}
-                {source.ocrText && (
-                  <p className="mt-2 line-clamp-2 font-editorial text-base italic leading-snug text-foreground/80">“{source.ocrText.trim()}”</p>
+                {caption && (
+                  <p className="mt-2 line-clamp-2 font-editorial text-base italic leading-snug text-foreground/80">“{caption}”</p>
                 )}
               </div>
             </div>

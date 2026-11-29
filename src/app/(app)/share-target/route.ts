@@ -6,21 +6,21 @@ import { checkRateLimit, getClientIdentifier } from '@/lib/rate-limit';
 
 /**
  * The PWA share target (`share_target` in `src/app/manifest.ts`): Android and
- * desktop Chrome open `/share-target?title=…&text=…&url=…` when someone shares
+ * desktop Chrome open `/share-target/app?title=…&text=…&url=…` when someone shares
  * to the installed app. Android usually leaves `url` empty and puts the link in
  * `text`, so the first TikTok or Instagram URL in any of the three is saved.
  *
  * Signed out, middleware sends the visitor through /login and back here with
- * the query (marker included) intact. The confirm page is only for arrivals
- * without the marker; its button POSTs here and lands on the link in the Inbox.
+ * the path marker and shared query intact. Plain `/share-target` is the confirm
+ * page for legacy installs and ordinary web arrivals; its button POSTs here.
  *
  * A GET that writes is what the share-target spec asks for, so a request saves
- * straight away only when it carries the manifest's `src=pwa` marker *and* its
+ * straight away only when it carries the installed-app marker *and* its
  * fetch metadata says the navigation came from the installed app or this site
  * (`Sec-Fetch-Site: none` on a cold start, `same-origin` when the app is already
- * open). The marker alone is a query value any page can add, so it is never
- * enough on its own. Everything else — a plain link, another site, a same-site
- * subdomain, or a browser that sends no fetch metadata — gets the confirm page.
+ * open). The path is public, so it never replaces the Fetch Metadata check:
+ * cross-site and same-site cross-origin navigations still confirm. Plain
+ * `/share-target` and requests without fetch metadata also get the confirm page.
  * The confirm page's POST saves only when it is signed in and same-origin.
  */
 
@@ -87,10 +87,12 @@ export async function GET(request: NextRequest) {
   });
   if (!sharedUrl) return go(request, inboxWith('missing'));
 
-  // `src=pwa` is the manifest marker, but it is only a query value, so it saves
-  // in one step only alongside fetch metadata that a cross-site navigation
-  // cannot produce. Arrivals without both still get an explicit tap.
-  if (params.get('src') !== 'pwa' || !isInstalledShareNavigation(request)) {
+  // The path marker survives Chrome's GET share serialization. Keep the old
+  // query marker during manifest rollout for installed clients that still send
+  // it. Neither marker authorizes a write by itself: cross-site and same-site
+  // cross-origin navigations still land on the explicit confirmation page.
+  const hasInstalledMarker = request.nextUrl.pathname === '/share-target/app' || params.get('src') === 'pwa';
+  if (!hasInstalledMarker || !isInstalledShareNavigation(request)) {
     return go(request, confirmWith(sharedUrl));
   }
 

@@ -172,13 +172,22 @@ export function describeSource(source: Pick<Source, 'type' | 'meta' | 'createdAt
   url: string | null
 } {
   const meta = source.meta ?? {}
-  const platform = meta.platform ? PLATFORM_LABELS[meta.platform.toLowerCase()] ?? meta.platform : null
+  const link = meta.link
+  const rawPlatform = link?.platform ?? meta.platform
+  const platform = rawPlatform ? PLATFORM_LABELS[rawPlatform.toLowerCase()] ?? rawPlatform : null
   const photoImport = Boolean(meta.tiktokPhotoImport)
-  const typeLabel = photoImport ? 'Photo' : SOURCE_TYPE_LABELS[source.type] ?? source.type
+  const socialPostLabel = link?.platform === 'tiktok'
+    ? 'post'
+    : link?.platform === 'instagram' && (link.kind === 'instagram-reel' || link.kind === 'instagram-video')
+      ? 'reel'
+      : link?.platform === 'instagram'
+        ? 'post'
+        : null
+  const typeLabel = photoImport ? 'Photo' : socialPostLabel ? socialPostLabel : SOURCE_TYPE_LABELS[source.type] ?? source.type
   const postTitle = photoImport ? meta.title?.trim() || null : null
   const title = postTitle ?? (platform ? `${platform} ${typeLabel.toLowerCase()}` : typeLabel)
   const filename = photoImport ? null : meta.filename || meta.uploadInfo?.originalName || null
-  const url = meta.url || null
+  const url = meta.url || link?.canonicalUrl || null
   const detail = [
     meta.author || null,
     !platform && url ? hostnameOf(url) : null,

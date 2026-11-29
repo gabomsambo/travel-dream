@@ -432,6 +432,7 @@ describe('loadReviewQueue with real SQLite data', () => {
         screenshotUrl: null,
         screenshotName: null,
         screenshotCreatedAt: null,
+        evidenceLabel: 'From this TikTok post',
       })
       expect(JSON.stringify(entry)).not.toContain(socialUrl)
       expect(queue.postcard?.place.id).toBe('plc_alice_link')

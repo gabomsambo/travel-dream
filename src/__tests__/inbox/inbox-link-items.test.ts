@@ -54,11 +54,11 @@ it('returns only the signed-in user link and its independently scoped places', a
   expect(JSON.stringify(rows)).not.toContain('Bob');
 });
 
-it('keeps fallback guidance visible when the TikTok reader is switched off', async () => {
+it('hides the TikTok failure line while the queued read can still retry', async () => {
   const url = 'https://www.tiktok.com/@alicecreator/video/7694185850497666335';
   await execute(
     `INSERT INTO sources (id,user_id,type,uri,ocr_text,processing_status,meta,created_at,updated_at)
-     VALUES (?,?, 'url', ?, '', 'queued', ?, ?, ?)`,
+    VALUES (?,?, 'url', ?, '', 'queued', ?, ?, ?)`,
     ['src_alice_tiktok_off', ALICE.id, url, JSON.stringify({ link: {
       originalUrl: url,
       canonicalUrl: url,
@@ -75,14 +75,14 @@ it('keeps fallback guidance visible when the TikTok reader is switched off', asy
 
   const rows = await getInboxLinkItems(ALICE.id);
   const item = rows.find((row) => row.id === 'src_alice_tiktok_off');
-  expect(item).toMatchObject({ hasHelpfulContext: true, readerMessage: "Couldn't read TikTok." });
+  expect(item).toMatchObject({ hasHelpfulContext: true, processingStatus: 'queued', readerMessage: null });
 });
 
 it('shows the Instagram source status and asks for the caption when its reader is unavailable', async () => {
   const url = 'https://www.instagram.com/reel/C8abcDEFghi/';
   await execute(
     `INSERT INTO sources (id,user_id,type,uri,ocr_text,processing_status,meta,created_at,updated_at)
-     VALUES (?,?, 'url', ?, '', 'queued', ?, ?, ?)`,
+     VALUES (?,?, 'url', ?, '', 'completed', ?, ?, ?)`,
     ['src_alice_instagram_off', ALICE.id, url, JSON.stringify({ link: {
       originalUrl: url,
       canonicalUrl: url,
@@ -100,7 +100,7 @@ it('shows the Instagram source status and asks for the caption when its reader i
   expect(rows.find((row) => row.id === 'src_alice_instagram_off')).toMatchObject({
     platform: 'instagram',
     kind: 'instagram-reel',
-    readerMessage: "Couldn't read Instagram, paste the caption.",
+    readerMessage: 'Could not read Instagram. Add the caption below to try again.',
   });
 });
 
@@ -165,7 +165,7 @@ it('asks for the caption when an Instagram share link could not reach its post',
   const url = 'https://www.instagram.com/share/reel/BAMyqDSZOKl/';
   await execute(
     `INSERT INTO sources (id,user_id,type,uri,ocr_text,processing_status,meta,created_at,updated_at)
-     VALUES (?,?, 'url', ?, '', 'queued', ?, ?, ?)`,
+     VALUES (?,?, 'url', ?, '', 'completed', ?, ?, ?)`,
     ['src_alice_instagram_share', ALICE.id, url, JSON.stringify({ link: {
       originalUrl: url,
       canonicalUrl: url,
@@ -181,7 +181,7 @@ it('asks for the caption when an Instagram share link could not reach its post',
   expect(rows.find((row) => row.id === 'src_alice_instagram_share')).toMatchObject({
     kind: 'instagram-share',
     resolutionStatus: 'unresolved',
-    readerMessage: "Couldn't read Instagram, paste the caption.",
+    readerMessage: 'Could not read Instagram. Add the caption below to try again.',
   });
 });
 
@@ -189,7 +189,7 @@ it('surfaces the content kind the page reader detected for a carousel post', asy
   const url = 'https://www.tiktok.com/@alicecreator/video/7694185850497666335';
   await execute(
     `INSERT INTO sources (id,user_id,type,uri,ocr_text,processing_status,meta,created_at,updated_at)
-     VALUES (?,?, 'url', ?, '', 'queued', ?, ?, ?)`,
+     VALUES (?,?, 'url', ?, '', 'completed', ?, ?, ?)`,
     ['src_alice_tiktok_photo', ALICE.id, url, JSON.stringify({ link: {
       originalUrl: url,
       canonicalUrl: url,

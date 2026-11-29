@@ -12,7 +12,7 @@ export function activityJobsStorageKey(ownerUserId: string): string {
   return `${ACTIVITY_JOBS_STORAGE_KEY}:${ownerUserId}`
 }
 
-export type ActivityJobKind = 'mass-upload'
+export type ActivityJobKind = 'mass-upload' | 'tiktok-photo-import'
 export type ActivityJobPhase = 'active' | 'complete'
 export type ActivityConnectionState = 'idle' | 'live' | 'paused'
 
@@ -88,6 +88,26 @@ export function jobHref(phase: ActivityJobPhase, sessionId: string, anythingLeft
   return uploadResultsHref(sessionId, anythingLeft)
 }
 
+export function formatPhotoImportActiveSummary(job: {
+  counts: MassUploadStatusCounts
+  total: number
+}): string {
+  const processed = processedSourceCount(job.counts)
+  const parts = [`Reading ${processed} of ${job.total} ${photoWord(job.total)}`]
+  if (job.counts.stalled > 0) parts.push(`${job.counts.stalled} still trying`)
+  return parts.join(' · ')
+}
+
+export function formatPhotoImportCompleteSummary(job: {
+  counts: MassUploadStatusCounts
+  total: number
+}): string {
+  const parts = [`${job.counts.completed} of ${job.total} ${photoWord(job.total)} read`]
+  if (job.counts.failed > 0) parts.push(`${job.counts.failed} failed`)
+  if (job.counts.stalled > 0) parts.push(`${job.counts.stalled} still trying`)
+  return parts.join(' · ')
+}
+
 export function toActivityJob(
   sessionId: string,
   counts: MassUploadStatusCounts,
@@ -98,6 +118,7 @@ export function toActivityJob(
   updatedAt: string = new Date().toISOString(),
   anythingLeft = true,
   phaseOverride?: ActivityJobPhase,
+  kind: ActivityJobKind = 'mass-upload',
 ): ActivityJob {
   const phase: ActivityJobPhase =
     phaseOverride ?? (isSessionComplete(counts, total) ? 'complete' : 'active')
@@ -105,10 +126,14 @@ export function toActivityJob(
   const left = phase === 'active' ? true : anythingLeft
   return {
     id: sessionId,
-    kind: 'mass-upload',
+    kind,
     phase,
-    summary: phase === 'complete' ? formatCompleteSummary(snapshot) : formatActiveSummary(snapshot),
-    href: jobHref(phase, sessionId, left),
+    summary: kind === 'tiktok-photo-import'
+      ? phase === 'complete'
+        ? formatPhotoImportCompleteSummary(snapshot)
+        : formatPhotoImportActiveSummary(snapshot)
+      : phase === 'complete' ? formatCompleteSummary(snapshot) : formatActiveSummary(snapshot),
+    href: kind === 'tiktok-photo-import' ? '/inbox' : jobHref(phase, sessionId, left),
     counts,
     total,
     placesCreated,
@@ -117,6 +142,10 @@ export function toActivityJob(
     anythingLeft: left,
     updatedAt,
   }
+}
+
+function photoWord(n: number): string {
+  return n === 1 ? 'photo' : 'photos'
 }
 
 export function persistableJobs(jobs: ActivityJob[], ownerUserId: string): PersistedActivityJob[] {
@@ -138,7 +167,8 @@ export function persistableJobs(jobs: ActivityJob[], ownerUserId: string): Persi
 function isPersistedJob(value: unknown): value is PersistedActivityJob {
   if (!value || typeof value !== 'object') return false
   const row = value as Partial<PersistedActivityJob>
-  return typeof row.id === 'string' && typeof row.ownerUserId === 'string' && row.kind === 'mass-upload' && typeof row.total === 'number'
+  return typeof row.id === 'string' && typeof row.ownerUserId === 'string' &&
+    (row.kind === 'mass-upload' || row.kind === 'tiktok-photo-import') && typeof row.total === 'number'
 }
 
 export function parsePersistedJobs(raw: string | null, ownerUserId: string): ActivityJob[] {
@@ -157,6 +187,7 @@ export function parsePersistedJobs(raw: string | null, ownerUserId: string): Act
         row.updatedAt || new Date().toISOString(),
         row.anythingLeft !== false,
         'complete',
+        row.kind,
       )
     )
   } catch {

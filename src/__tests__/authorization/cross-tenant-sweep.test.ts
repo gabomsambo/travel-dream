@@ -1285,10 +1285,6 @@ const ROUTES: Record<string, Partial<Record<Method, Entry>>> = {
     },
   },
   'upload/process': {
-    POST: {
-      slots: ['source'],
-      request: (t) => ({ url: `${API}/upload/process`, body: { sourceIds: [t.source] } }),
-    },
     GET: { slots: ['source'], request: (t) => ({ url: `${API}/upload/process?sourceId=${t.source}` }) },
   },
   'upload/sessions': {

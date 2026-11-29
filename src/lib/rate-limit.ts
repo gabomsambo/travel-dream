@@ -36,7 +36,6 @@ const RATE_LIMIT_TIERS: Record<RateLimitTier, RateLimitConfig> = {
 
 const ROUTE_TIERS: Record<string, RateLimitTier> = {
   '/api/auth/register': 'auth',
-  '/api/upload/process': 'strict',
   // These were covered by a blanket '/api/upload' prefix entry alongside the now
   // deleted bare /api/upload route. Listed explicitly so removing that entry did
   // not silently drop them to the default 'relaxed' tier. Order matters:
@@ -191,10 +190,10 @@ export function rateLimitResponse(result: RateLimitResult): NextResponse {
 
 /**
  * Tiers that apply to beta testers too. Everything else is lifted to `relaxed`
- * for them, which is one 100/min bucket shared across routes. Paid/processing
- * routes keep their strict cap for beta testers as well.
+ * for them, which is one 100/min bucket shared across routes — far too small
+ * for photo resolves, where a single library page can ask for dozens at once.
  */
-const TIERS_FOR_EVERYONE = new Set<RateLimitTier>(['photo-resolve', 'strict']);
+const TIERS_FOR_EVERYONE = new Set<RateLimitTier>(['photo-resolve']);
 
 export function getRouteTier(pathname: string, userId?: string): RateLimitTier {
   const routeTier = Object.entries(ROUTE_TIERS).find(([route]) => pathname.startsWith(route))?.[1];

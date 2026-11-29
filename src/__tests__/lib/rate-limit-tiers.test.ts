@@ -17,8 +17,6 @@ describe('getRouteTier', () => {
   });
 
   it('leaves every other route as it was', () => {
-    expect(getRouteTier('/api/upload/process', 'usr_regular')).toBe('strict');
-    expect(getRouteTier('/api/upload/process', 'usr_beta')).toBe('strict');
     expect(getRouteTier('/api/photos/search', 'usr_regular')).toBe('photo-search');
     expect(getRouteTier('/api/inbox/links', 'usr_regular')).toBe('standard');
     expect(getRouteTier('/api/places', 'usr_regular')).toBe('relaxed');

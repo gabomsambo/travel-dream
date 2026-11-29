@@ -527,12 +527,14 @@ describe('POST /api/inbox/links', () => {
     expect(dispatchProcessors).toHaveBeenCalled();
   });
 
-  it('keeps a queued extraction cache when a new caption is pasted', async () => {
+  it('updates a caption in place without requeueing when the extraction is retained', async () => {
     const first = await (await save(CANONICAL_VIDEO)).json() as { sourceId: string };
     await databaseExec(
-      `UPDATE sources SET processing_status = ?, meta = ? WHERE id = ?`,
+      `UPDATE sources SET processing_status = ?, processing_attempts = ?, processing_interruptions = ?, meta = ? WHERE id = ?`,
       [
         'queued',
+        1,
+        2,
         JSON.stringify({
           platform: 'tiktok',
           link: {
@@ -557,11 +559,61 @@ describe('POST /api/inbox/links', () => {
     expect(secondResponse.status).toBe(200);
     expect(second).toMatchObject({ sourceId: first.sourceId, duplicate: true });
     expect(await readCell('SELECT processing_status FROM sources WHERE id = ?', [first.sourceId])).toBe('queued');
+    expect(await readCell('SELECT processing_attempts FROM sources WHERE id = ?', [first.sourceId])).toBe(1);
+    expect(await readCell('SELECT processing_interruptions FROM sources WHERE id = ?', [first.sourceId])).toBe(2);
     expect(String(await readCell('SELECT ocr_text FROM sources WHERE id = ?', [first.sourceId]))).toContain('Manteigaria in Lisbon');
     const meta = await jsonMeta(first.sourceId);
     expect(meta.link.captionText).toBe('Try Manteigaria in Lisbon');
     expect(meta.massUpload?.extraction).toEqual({ places: [] });
-    expect(dispatchProcessors).toHaveBeenCalled();
+    expect(dispatchProcessors).not.toHaveBeenCalled();
+  });
+
+  it('updates a caption in place on a completed source that already has places', async () => {
+    const first = await (await save(CANONICAL_VIDEO)).json() as { sourceId: string };
+    const now = new Date().toISOString();
+    await databaseExec(
+      `INSERT INTO places (id,user_id,name,kind,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`,
+      ['plc_bookmarked', ALICE.id, 'Manteigaria', 'cafe', 'library', now, now],
+    );
+    await databaseExec('INSERT INTO sources_to_places (source_id,place_id) VALUES (?,?)', [
+      first.sourceId,
+      'plc_bookmarked',
+    ]);
+    await databaseExec(
+      `UPDATE sources SET processing_status = ?, processing_attempts = ?, meta = ? WHERE id = ?`,
+      [
+        'completed',
+        1,
+        JSON.stringify({
+          platform: 'tiktok',
+          link: {
+            originalUrl: CANONICAL_VIDEO,
+            canonicalUrl: CANONICAL_VIDEO,
+            platform: 'tiktok',
+            kind: 'tiktok-video',
+            postId: '7694185850497666335',
+            needsResolution: false,
+            resolution: { status: 'not-needed' },
+            providers: [],
+          },
+          massUpload: { extraction: { places: [] }, extractedAt: '2026-01-01T00:00:00.000Z' },
+        }),
+        first.sourceId,
+      ],
+    );
+
+    (dispatchProcessors as jest.Mock).mockClear();
+    const secondResponse = await save(CANONICAL_VIDEO, 'Try Manteigaria in Lisbon');
+    const second = await secondResponse.json() as { sourceId: string; duplicate: boolean };
+    expect(secondResponse.status).toBe(200);
+    expect(second).toMatchObject({ sourceId: first.sourceId, duplicate: true });
+    expect(await readCell('SELECT processing_status FROM sources WHERE id = ?', [first.sourceId])).toBe('completed');
+    expect(await readCell('SELECT processing_attempts FROM sources WHERE id = ?', [first.sourceId])).toBe(1);
+    expect(String(await readCell('SELECT ocr_text FROM sources WHERE id = ?', [first.sourceId]))).toContain('Manteigaria in Lisbon');
+    const meta = await jsonMeta(first.sourceId);
+    expect(meta.link.captionText).toBe('Try Manteigaria in Lisbon');
+    expect(meta.massUpload?.extraction).toEqual({ places: [] });
+    expect(dispatchProcessors).not.toHaveBeenCalled();
   });
 
   it('keeps a short link when its resolution fails', async () => {

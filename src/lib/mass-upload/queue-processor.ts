@@ -285,7 +285,10 @@ async function processOne(
     result.completed++;
     result.placesCreated += placesCreated;
   } catch (error) {
-    if (error instanceof ProcessingDeferred && !watchdog.signal.aborted) {
+    if (
+      (error instanceof ProcessingDeferred || error instanceof SpendLimitError) &&
+      !watchdog.signal.aborted
+    ) {
       const outcome = await recordSourceDeferral(source.id, leaseId, error.message);
       if (outcome === 'lease-lost') result.leaseLost++;
       else result.deferred++;
@@ -325,9 +328,6 @@ async function processOne(
 /** Returns the interruption this error represents, or null if it is a real failure. */
 function asInterruption(error: unknown, signal: AbortSignal): ProcessingInterrupted | null {
   if (error instanceof ProcessingInterrupted) return error;
-  if (error instanceof SpendLimitError) {
-    return new ProcessingInterrupted(error.message, 'upstream');
-  }
   if (signal.aborted) {
     const reason = signal.reason;
     return reason instanceof ProcessingInterrupted

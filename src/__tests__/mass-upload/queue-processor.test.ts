@@ -23,7 +23,19 @@ jest.mock('@/lib/db-queries', () => ({
 }));
 jest.mock('@/lib/spend-guard', () => ({
   reserveSpend: jest.fn().mockResolvedValue(undefined),
-  SpendLimitError: class SpendLimitError extends Error {},
+  SpendLimitError: class SpendLimitError extends Error {
+    constructor(
+      readonly code: 'limit' | 'unavailable',
+      provider: string,
+    ) {
+      super(
+        code === 'limit'
+          ? `Daily spend limit reached for ${provider}`
+          : 'Spend protection is temporarily unavailable',
+      );
+      this.name = 'SpendLimitError';
+    }
+  },
 }));
 jest.mock('@/lib/mass-upload/gemini-extraction-service', () => ({
   getGeminiExtractionService: () => ({
@@ -206,14 +218,38 @@ describe('processQueue', () => {
     expect(result.interrupted).toBe(1);
   });
 
-  it('requeues a spend-guard refusal as an interruption instead of a bad extraction', async () => {
-    queueOf(createMockSource());
+  it('defers a spend-guard refusal instead of a bad extraction, without touching the interruption budget', async () => {
+    queueOf(createMockSource({ processingInterruptions: 2 }));
     mockExtractFromImage.mockRejectedValue(new SpendLimitError('limit', 'gemini-vision'));
 
     const result = await processQueue({ workerId: 'w_spend_limited' });
 
-    expect(result.interrupted).toBe(1);
-    expect(mockInterruption).toHaveBeenCalledTimes(1);
+    expect(result.deferred).toBe(1);
+    expect(result.interrupted).toBe(0);
+    expect(mockDeferral).toHaveBeenCalledTimes(1);
+    expect(mockDeferral).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      expect.stringContaining('gemini-vision'),
+    );
+    expect(mockInterruption).not.toHaveBeenCalled();
+    expect(mockFailure).not.toHaveBeenCalled();
+  });
+
+  it('defers a Places enrichment spend refusal without touching the interruption budget', async () => {
+    queueOf(createMockSource({ processingInterruptions: 2 }));
+    mockEnrichPlaces.mockRejectedValue(new SpendLimitError('limit', 'places-details'));
+
+    const result = await processQueue({ workerId: 'w_spend_limited_places' });
+
+    expect(result.deferred).toBe(1);
+    expect(result.interrupted).toBe(0);
+    expect(mockDeferral).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      expect.stringContaining('places-details'),
+    );
+    expect(mockInterruption).not.toHaveBeenCalled();
     expect(mockFailure).not.toHaveBeenCalled();
   });
 

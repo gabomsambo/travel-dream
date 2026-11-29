@@ -67,6 +67,24 @@ it('waits for the post read before offering the photo import', () => {
   expect(screen.getByRole('button', { name: 'Still reading this post…' })).toBeDisabled();
 });
 
+it('keeps the photo import gated while the post is stalled and waiting for its retry', () => {
+  const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
+  const stalled: InboxLinkItem = {
+    ...noContextLink,
+    id: 'src_link_stalled',
+    kind: 'tiktok-video',
+    contentKind: 'photo',
+    resolutionStatus: 'not-needed',
+    processingStatus: 'stalled',
+  };
+  render(<InboxScreen model={model} linkItems={[stalled]} />);
+
+  expect(screen.getByText('Still trying to read this link. It will retry automatically.')).toBeInTheDocument();
+  expect(screen.queryByText('Reading the link and its saved text.')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Import photos to find places' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Still reading this post…' })).toBeDisabled();
+});
+
 it('keeps showing an existing import while the post is re-read', () => {
   const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
   const running: InboxLinkItem = {

@@ -255,6 +255,21 @@ describe('TikTok private photo routes', () => {
     expect(String(saved.rows[0]?.meta)).not.toContain('tiktokPhotoImport');
   });
 
+  it('refuses to import photos while the post is stalled and waiting for its retry', async () => {
+    await insertLinkSource('src_alice_link', ALICE.id, ALICE_TIKTOK_LINK, 'alicecreator', '7694185850497666335', 'tiktok-photo', undefined, 'stalled');
+
+    const response = await importPhotos(new NextRequest('https://tabidreams.com/api/inbox/links/src_alice_link/import-photos', { method: 'POST' }) as never, {
+      params: Promise.resolve({ sourceId: 'src_alice_link' }),
+    });
+    expect(response.status).toBe(409);
+    expect(tiktokPageProvider.getDetails).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+
+    const { client } = require('@/db') as { client: { execute: (q: { sql: string; args: unknown[] }) => Promise<{ rows: Array<Record<string, unknown>> }> } };
+    const saved = await client.execute({ sql: 'SELECT meta FROM sources WHERE id = ?', args: ['src_alice_link'] });
+    expect(String(saved.rows[0]?.meta)).not.toContain('tiktokPhotoImport');
+  });
+
   it('copies carousel photos to private storage and queues only caller-owned screenshots', async () => {
     await insertLinkSource('src_alice_link', ALICE.id, ALICE_TIKTOK_LINK, 'alicecreator', '7694185850497666335');
     const response = await importPhotos(new NextRequest('https://tabidreams.com/api/inbox/links/src_alice_link/import-photos', { method: 'POST' }) as never, {

@@ -21,3 +21,12 @@ const LINK_STILL_PROCESSING = new Set(['queued', 'uploaded', 'extracting', 'enri
 export function isLinkStillProcessing(processingStatus: string | null | undefined): boolean {
   return Boolean(processingStatus && LINK_STILL_PROCESSING.has(processingStatus));
 }
+
+/**
+ * A saved link whose places are not committed yet: still being read, or stalled
+ * with a retry the cron will run later. Importing photos before that read
+ * completes would store an empty place set, so the import stays gated.
+ */
+export function isLinkPlaceSetPending(processingStatus: string | null | undefined): boolean {
+  return isLinkStillProcessing(processingStatus) || processingStatus === 'stalled';
+}

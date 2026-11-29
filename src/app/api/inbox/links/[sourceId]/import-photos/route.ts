@@ -12,7 +12,7 @@ import { isLinkDetails, isLinkProviderResult } from '@/lib/link-import/details';
 import { tiktokReaderMessage } from '@/lib/inbox-link-items';
 import { tiktokPageProvider, isTikTokImageCdnUrl } from '@/lib/link-import/providers/tiktok-page';
 import { TIKTOK_REQUEST_TIMEOUT_MS, TIKTOK_USER_AGENT } from '@/lib/link-import/tiktok-http';
-import { isLinkStillProcessing, isTikTokPhotoImportStale } from '@/lib/link-import/tiktok-photo-import';
+import { isLinkPlaceSetPending, isTikTokPhotoImportStale } from '@/lib/link-import/tiktok-photo-import';
 import { dispatchProcessors } from '@/lib/mass-upload/dispatch';
 import { extensionForMimeType } from '@/lib/image-upload';
 import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
@@ -195,7 +195,7 @@ async function claimImport(userId: string, sourceId: string): Promise<Claim> {
     // The post's own places are committed only when its read completes. Import
     // before that stores an empty known-place set, and the slides mint places
     // of their own instead of attaching to the post's.
-    if (isLinkStillProcessing(source.processingStatus)) {
+    if (isLinkPlaceSetPending(source.processingStatus)) {
       return { status: 'reading' };
     }
     if (prior?.status === 'importing' && !isTikTokPhotoImportStale(prior.requestedAt, Date.now())) {

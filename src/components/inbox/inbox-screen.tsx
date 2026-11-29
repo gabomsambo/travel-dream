@@ -24,7 +24,7 @@ import type {
 } from '@/lib/inbox-page-model'
 import type { InboxLinkItem } from '@/lib/inbox-link-items'
 import { TikTokPhotoImportButton } from '@/components/inbox/tiktok-photo-import-button'
-import { isLinkStillProcessing } from '@/lib/link-import/tiktok-photo-import'
+import { isLinkPlaceSetPending, isLinkStillProcessing } from '@/lib/link-import/tiktok-photo-import'
 import { InboxLinkControls } from '@/components/inbox/inbox-link-controls'
 import { InstallShareHint } from '@/components/inbox/install-share-hint'
 import { inboxLinkAnchorId, type ShareNotice } from '@/lib/link-import/shared-url'
@@ -311,6 +311,7 @@ function LinkItemsSection({ items, highlightId }: { items: InboxLinkItem[]; high
         {items.map((item) => {
           const reviewPlaces = item.places.filter((place) => place.status === 'inbox')
           const processing = isLinkStillProcessing(item.processingStatus)
+          const placeSetPending = isLinkPlaceSetPending(item.processingStatus)
           const statusLine = reviewPlaces.length > 0
             ? `From ${item.platform === 'tiktok' ? 'TikTok' : 'Instagram'} link · ${reviewPlaces.length} ${reviewPlaces.length === 1 ? 'place' : 'places'} ready to review.`
             : processing
@@ -364,7 +365,7 @@ function LinkItemsSection({ items, highlightId }: { items: InboxLinkItem[]; high
                 <p className="mt-1 text-sm text-muted-foreground">{item.platform === 'tiktok' ? 'We read TikTok captions automatically. Add photos from your gallery if they show more places.' : 'Add a caption or photos from your gallery to help find places.'}</p>
               )}
               {item.contentKind === 'photo' && (
-                !item.photoImportStatus && processing ? (
+                !item.photoImportStatus && placeSetPending ? (
                   <div className="mt-3">
                     <button
                       type="button"

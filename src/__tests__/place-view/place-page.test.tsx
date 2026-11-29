@@ -165,6 +165,40 @@ describe('PlacePage view mode', () => {
     expect(screen.queryByRole('link', { name: /Sneaky link/ })).not.toBeInTheDocument()
   })
 
+  it('names a place found through a TikTok photo import by its post title, not as a screenshot', () => {
+    const imported = {
+      ...rich,
+      sources: [
+        {
+          id: 'src_photo',
+          userId: 'user_1',
+          type: 'screenshot',
+          uri: 'https://travel-dream.private.blob.vercel-storage.com/tiktok-imports/user_1/7694185850497666335/1.jpg',
+          ocrText: null,
+          meta: {
+            url: 'https://www.tiktok.com/@alicecreator/photo/7694185850497666335',
+            title: 'Ajuda garden walk',
+            author: '@alicecreator',
+            platform: 'TikTok',
+            filename: '@alicecreator-7694185850497666335-1.jpg',
+            uploadInfo: { originalName: '@alicecreator-7694185850497666335-1.jpg' },
+            tiktokPhotoImport: {
+              postId: '7694185850497666335',
+              postUrl: 'https://www.tiktok.com/@alicecreator/photo/7694185850497666335',
+              handle: 'alicecreator',
+              index: 0,
+              knownPlaceIds: ['plc_fushimi'],
+            },
+          },
+          createdAt: '2024-04-14T09:00:00.000Z',
+        },
+      ],
+    } as unknown as PlaceWithRelations
+    render(<PlacePage place={imported} />)
+    expect(screen.getByText(/Found via Ajuda garden walk/)).toBeInTheDocument()
+    expect(screen.queryByText(/Found via TikTok screenshot/)).not.toBeInTheDocument()
+  })
+
   it('puts the cover photo first and opens the lightbox from the photos', async () => {
     const { container } = render(<PlacePage place={rich} />)
     expect(container.querySelector('section img')).toHaveAttribute('src', 'https://example.com/1.jpg')

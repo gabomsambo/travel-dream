@@ -78,7 +78,7 @@ export function MapPageClient({ places, collections }: MapPageClientProps) {
   return (
     <MapProvider initialPlaces={places} collections={collections}>
       {/* Negative margins cancel out the parent p-6 padding for full-bleed map */}
-      <div className="-m-6 h-[calc(100vh-4rem)] flex flex-col">
+      <div className="-m-3 h-[calc(100dvh-4rem)] flex flex-col sm:-m-6">
         <MapLayout />
       </div>
     </MapProvider>

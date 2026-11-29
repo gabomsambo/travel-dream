@@ -264,7 +264,7 @@ export function DuplicateWorkbench({
         {changingKept && (
           <select
             aria-label="Kept record"
-            className="mt-2 w-full rounded-md border bg-background p-1.5 text-sm text-foreground"
+            className="mt-2 w-full rounded-md border bg-background p-1.5 text-base md:text-sm text-foreground"
             value={keptId}
             onChange={(event) => {
               const next = event.target.value;

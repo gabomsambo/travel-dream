@@ -138,7 +138,7 @@ export function ShareDialog({ collection, open, onOpenChange }: ShareDialogProps
                 type="text"
                 value={shareUrl}
                 readOnly
-                className="flex-1 px-3 py-2 text-sm border rounded-md bg-muted"
+                className="flex-1 px-3 py-2 text-base md:text-sm border rounded-md bg-muted"
               />
               <Button variant="outline" size="icon" onClick={handleCopyLink}>
                 {copied ? (

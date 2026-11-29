@@ -36,6 +36,9 @@ export function TikTokPhotoImportButton({
   // The route records `imported` on the saved link, so a card mounted while the
   // import was already running learns the outcome from its props, not from a
   // local state that only the click that started it would have set.
+  useEffect(() => {
+    if (status !== 'imported') setImported(null)
+  }, [status])
   const importedCount = imported ?? (status === 'imported' ? count : null)
   const settled = readCompleted + readFailed
   const readingPhotos = readTotal > 0 && settled < readTotal

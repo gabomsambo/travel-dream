@@ -280,6 +280,44 @@ it('shows carousel photo reading progress and removal controls', () => {
   expect(screen.getByRole('button', { name: 'Remove imported photos' })).toBeInTheDocument();
 });
 
+it('returns to the import button once a removal clears the saved link import', () => {
+  const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
+  const carousel: InboxLinkItem = {
+    ...noContextLink,
+    kind: 'tiktok-video',
+    contentKind: 'photo',
+    resolutionStatus: 'not-needed',
+  };
+  const imported: InboxLinkItem = {
+    ...carousel,
+    id: 'src_link_removed_live',
+    photoImportStatus: 'imported',
+    photoImportCount: 2,
+    photoSourceIds: ['photo-1', 'photo-2'],
+    photoReadTotal: 2,
+    photoReadCompleted: 2,
+  };
+  const { rerender } = render(<InboxScreen model={model} linkItems={[imported]} />);
+  expect(screen.getByText('2 photos imported and queued to read.')).toBeInTheDocument();
+
+  rerender(
+    <InboxScreen
+      model={model}
+      linkItems={[{
+        ...imported,
+        photoImportStatus: null,
+        photoImportCount: 0,
+        photoSourceIds: [],
+        photoReadTotal: 0,
+        photoReadCompleted: 0,
+      }]}
+    />,
+  );
+
+  expect(screen.getByRole('button', { name: 'Import photos to find places' })).toBeEnabled();
+  expect(screen.queryByText(/imported and queued to read/)).not.toBeInTheDocument();
+});
+
 it('reports when imported photos were removed from the saved link', () => {
   const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
   const carousel: InboxLinkItem = {

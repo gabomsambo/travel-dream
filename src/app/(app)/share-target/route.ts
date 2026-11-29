@@ -19,9 +19,12 @@ import { checkRateLimit, getClientIdentifier } from '@/lib/rate-limit';
  * A GET that writes is what the share-target spec asks for, so it saves
  * straight away for a browser-started navigation (`Sec-Fetch-Site: none`) or
  * for the manifest-marked installed-app document navigation after Fetch
- * Metadata logs confirm its shape. The marker is public, so cross-site,
- * same-site and metadata-free requests still get the confirm page. The confirm
- * page's POST saves only when it is signed in and same-origin.
+ * Metadata logs confirm its shape. A same-origin document navigation that
+ * carries a Referer from this site is the return from /login or the auth
+ * callback, which can be a link someone else controls: it still gets the
+ * confirm page. The marker is public, so cross-site, same-site and
+ * metadata-free requests also get the confirm page. The confirm page's POST
+ * saves only when it is signed in and same-origin.
  */
 
 export const runtime = 'nodejs';
@@ -49,6 +52,17 @@ function isSameOrigin(request: NextRequest): boolean {
   if (request.headers.get('sec-fetch-site') === 'same-origin') return true;
   const origin = request.headers.get('origin');
   return origin !== null && origin === request.nextUrl.origin;
+}
+
+/** A navigation a page on this site started: the return from /login or the auth callback. */
+function isSameOriginReturn(request: NextRequest): boolean {
+  const referer = request.headers.get('referer');
+  if (!referer) return false;
+  try {
+    return new URL(referer).origin === request.nextUrl.origin;
+  } catch {
+    return false;
+  }
 }
 
 function formValue(form: FormData, key: string): string | undefined {
@@ -90,10 +104,12 @@ export async function GET(request: NextRequest) {
 
   // `src=pwa` is public and is not authentication. Keep the Fetch Metadata
   // boundary: browser-started navigations (`none`) retain the original path;
-  // an installed-app same-origin navigation must also be a document navigate.
-  // Cross-site/same-site and metadata-free GETs still require an explicit tap.
+  // an installed-app same-origin navigation must also be a document navigate
+  // that no page on this site referred. Cross-site/same-site and metadata-free
+  // GETs, and the same-origin return from /login, still require an explicit tap.
   const installedAppNavigation = params.get('src') === 'pwa'
-    && (fetchSite === 'none' || (fetchSite === 'same-origin' && fetchMode === 'navigate'));
+    && (fetchSite === 'none'
+      || (fetchSite === 'same-origin' && fetchMode === 'navigate' && !isSameOriginReturn(request)));
   if (!installedAppNavigation) return go(request, confirmWith(sharedUrl));
 
   return saveAndGo(request, user.id, sharedUrl);

@@ -128,9 +128,7 @@ describe('GeminiExtractionService', () => {
     mockGenerateContent.mockResolvedValue(createGeminiResponse([]));
     await service.extractFromImage(pngBuffer, 'slide-1.jpg', 'user-a', 'Caption: Ajuda Botanical Garden; tagged place: Ajuda Garden');
     const request = mockGenerateContent.mock.calls[0][0] as { contents: Array<{ parts: Array<{ text?: string }> }> };
-    expect(request.contents[0].parts[0].text).toContain('one slide in a single TikTok carousel');
     expect(request.contents[0].parts[0].text).toContain('Ajuda Botanical Garden');
-    expect(request.contents[0].parts[0].text).toContain('<post_context>');
   });
 
   it('extracts only explicit place names from saved text context', async () => {

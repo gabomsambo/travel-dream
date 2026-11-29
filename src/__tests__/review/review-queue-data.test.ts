@@ -117,6 +117,41 @@ describe('loadReviewQueue with real SQLite data', () => {
     expect(queue.trips.map((trip) => trip.id)).toEqual(['col_alice'])
   })
 
+  it('labels an imported TikTok photo with the post title, not its generated filename', async () => {
+    const execute = dbExec()
+    const run = (sql: string, args: unknown[] = []) => execute({ sql, args })
+    const createdAt = '2026-10-17T09:00:00.000Z'
+    try {
+      await run(
+        `INSERT INTO places (id,user_id,name,kind,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`,
+        ['plc_alice_tiktok_photo', ALICE.id, 'Ajuda Botanical Garden', 'park', 'inbox', createdAt, createdAt],
+      )
+      await run(
+        `INSERT INTO sources (id,user_id,type,uri,processing_status,meta,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)`,
+        ['src_alice_tiktok_photo', ALICE.id, 'screenshot', 'https://private.example.test/slide-1.jpg', 'completed',
+         JSON.stringify({
+           title: 'Ajuda garden walk',
+           tiktokPhotoImport: { postId: 'post-1', postUrl: 'https://www.tiktok.com/@creator/video/post-1', handle: 'creator', index: 0 },
+           uploadInfo: { originalName: '@creator-post-1-1.jpg' },
+         }), createdAt, createdAt],
+      )
+      await run(`INSERT INTO sources_to_places (source_id,place_id) VALUES (?,?)`, ['src_alice_tiktok_photo', 'plc_alice_tiktok_photo'])
+
+      const queue = await loadReviewQueue(ALICE.id, 'plc_alice_tiktok_photo')
+      const entry = queue.entries.find((item) => item.placeId === 'plc_alice_tiktok_photo')
+      expect(entry).toMatchObject({
+        screenshotName: 'Ajuda garden walk',
+        uploadLabel: 'Ajuda garden walk',
+        evidenceLabel: 'From this TikTok post',
+      })
+      expect(queue.postcard?.screenshot?.name).toBe('Ajuda garden walk')
+    } finally {
+      await run(`DELETE FROM sources_to_places WHERE source_id = ?`, ['src_alice_tiktok_photo'])
+      await run(`DELETE FROM sources WHERE id = ?`, ['src_alice_tiktok_photo'])
+      await run(`DELETE FROM places WHERE id = ?`, ['plc_alice_tiktok_photo'])
+    }
+  })
+
   it('keeps OCR text and extraction caches off the queue payload', async () => {
     const execute = dbExec()
     await execute({

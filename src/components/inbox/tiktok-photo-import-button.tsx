@@ -10,6 +10,7 @@ export function TikTokPhotoImportButton({
   requestedAt = null,
   count = 0,
   readCompleted = 0,
+  readFailed = 0,
   readTotal = 0,
   removed = false,
 }: {
@@ -18,6 +19,7 @@ export function TikTokPhotoImportButton({
   requestedAt?: string | null
   count?: number
   readCompleted?: number
+  readFailed?: number
   readTotal?: number
   removed?: boolean
 }) {
@@ -27,10 +29,10 @@ export function TikTokPhotoImportButton({
   const [imported, setImported] = useState<number | null>(status === 'imported' ? count : null)
 
   useEffect(() => {
-    if (imported === null || readTotal === 0 || readCompleted >= readTotal) return
+    if (imported === null || readTotal === 0 || readCompleted + readFailed >= readTotal) return
     const timer = window.setInterval(() => router.refresh(), 4_000)
     return () => window.clearInterval(timer)
-  }, [imported, readCompleted, readTotal, router])
+  }, [imported, readCompleted, readFailed, readTotal, router])
 
   async function importPhotos() {
     setPending(true)
@@ -55,16 +57,19 @@ export function TikTokPhotoImportButton({
   const importing = pending || (status === 'importing' && !isTikTokPhotoImportStale(requestedAt, Date.now()))
 
   if (imported !== null) {
-    if (removed) return <p className="mt-3 text-sm text-muted-foreground">Imported photos removed.</p>
+    if (removed) return <p className="mt-3 text-sm text-muted-foreground">Imported photos removed from your Inbox. Places keep any photos already added to them.</p>
     const total = readTotal || count
-    const reading = total > 0 && readCompleted < total
-    const progress = reading ? Math.min(readCompleted + 1, total) : total
+    const settled = readCompleted + readFailed
+    const reading = total > 0 && settled < total
+    const progress = reading ? Math.min(settled + 1, total) : total
     return (
       <div className="mt-3 space-y-1 text-sm text-muted-foreground">
         <p>{`${imported} ${imported === 1 ? 'photo' : 'photos'} imported and queued to read.`}</p>
         {reading
           ? <p role="status">Reading photo {progress} of {total}…</p>
-          : <p>Photos read. They are attached to the places found in this TikTok post.</p>}
+          : readFailed > 0
+            ? <p role="status">{`${readFailed} ${readFailed === 1 ? 'photo' : 'photos'} could not be read and ${readFailed === 1 ? 'was' : 'were'} not attached to any place.`}</p>
+            : <p>Photos read. They are attached to the places found in this TikTok post.</p>}
       </div>
     )
   }

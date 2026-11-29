@@ -152,3 +152,37 @@ it('carries when a photo import was requested so the Inbox can offer a stale one
     photoImportRequestedAt: requestedAt,
   });
 });
+
+it('counts only completed imported photos as read', async () => {
+  const url = 'https://www.tiktok.com/@creator/video/7694185850497666335';
+  const now = new Date().toISOString();
+  await execute(
+    `INSERT INTO sources (id,user_id,type,uri,ocr_text,processing_status,meta,created_at,updated_at)
+     VALUES (?,?, 'url', ?, 'Caption', 'completed', ?, ?, ?)`,
+    ['src_alice_carousel_read', ALICE.id, url, JSON.stringify({ platform: 'tiktok', link: {
+      originalUrl: url,
+      canonicalUrl: url,
+      platform: 'tiktok',
+      kind: 'tiktok-video',
+      needsResolution: false,
+      resolution: { status: 'not-needed' },
+      details: { contentKind: 'photo' },
+      providers: [],
+      tiktokPhotoImport: { status: 'imported', requestedAt: now, sourceIds: ['src_photo_done', 'src_photo_failed'] },
+    } }), now, now],
+  );
+  for (const [id, status] of [['src_photo_done', 'completed'], ['src_photo_failed', 'failed']] as const) {
+    await execute(
+      `INSERT INTO sources (id,user_id,type,uri,ocr_text,processing_status,meta,created_at,updated_at)
+       VALUES (?,?, 'screenshot', ?, '', ?, ?, ?, ?)`,
+      [id, ALICE.id, `https://private.blob.test/${id}.jpg`, status, JSON.stringify({ tiktokPhotoImport: { postUrl: url } }), now, now],
+    );
+  }
+
+  const rows = await getInboxLinkItems(ALICE.id);
+  expect(rows.find((row) => row.id === 'src_alice_carousel_read')).toMatchObject({
+    photoReadCompleted: 1,
+    photoReadFailed: 1,
+    photoReadTotal: 2,
+  });
+});

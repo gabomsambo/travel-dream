@@ -7,6 +7,7 @@ import { sourcesCurrentSchema } from '@/db/schema/sources-current';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { forUser } from '@/lib/tenant-db';
 import { parseSocialLink } from '@/lib/link-import/url';
+import { withoutCountryHashtags } from '@/lib/link-import/extraction-context';
 import { isLinkDetails, isLinkProviderResult } from '@/lib/link-import/details';
 import { tiktokReaderMessage } from '@/lib/inbox-link-items';
 import { tiktokPageProvider, isTikTokImageCdnUrl } from '@/lib/link-import/providers/tiktok-page';
@@ -299,8 +300,9 @@ export async function POST(
           country: places.country,
         }, inArray(places.id, knownPlaceIds))
       : [];
+    const photoCaption = withoutCountryHashtags(details.caption);
     const photoContext = [
-      details.caption ? `TikTok post caption: ${details.caption}` : '',
+      photoCaption ? `TikTok post caption: ${photoCaption}` : '',
       details.placeName ? `TikTok tagged place: ${details.placeName}` : '',
       details.placeAddress ? `TikTok tagged place address: ${details.placeAddress}` : '',
       details.placeCity ? `TikTok tagged place city: ${details.placeCity}` : '',

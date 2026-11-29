@@ -632,7 +632,10 @@ describe('TikTok private photo routes', () => {
       params: Promise.resolve({ sourceId: 'src_alice_link' }),
     });
     expect(response.status).toBe(502);
-    expect(del).toHaveBeenCalledWith('https://travel-dream.public.blob.vercel-storage.com/exposed.jpg');
+    expect(del).toHaveBeenCalledWith(
+      'https://travel-dream.public.blob.vercel-storage.com/exposed.jpg',
+      expect.objectContaining({ access: 'private' }),
+    );
     const { client } = require('@/db') as { client: { execute: (q: { sql: string; args: unknown[] }) => Promise<{ rows: Record<string, unknown>[] }> } };
     const sources = await client.execute({ sql: `SELECT id FROM sources WHERE type = 'screenshot' AND user_id = ?`, args: [ALICE.id] });
     expect(sources.rows).toHaveLength(1); // the fixture's own screenshot only

@@ -17,15 +17,13 @@ import { dispatchProcessors } from '@/lib/mass-upload/dispatch';
 import { extensionForMimeType } from '@/lib/image-upload';
 import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
 import {
+  deleteTikTokBlob,
   isAllowedPrivateBlobUrl,
   putTikTokPrivateBlob,
   tikTokImportPrefix,
   tikTokPrivateBlobOptions,
 } from '@/lib/tiktok-private-blob';
-import {
-  releaseBlobIfUnreferencedByAnyTenant,
-  releaseBlobsIfUnreferencedByAnyTenant,
-} from '@/lib/shared-blob';
+import { releaseBlobsIfUnreferencedByAnyTenant } from '@/lib/shared-blob';
 import type { LinkSourceMeta, TikTokImageRef } from '@/types/link-import';
 
 export const runtime = 'nodejs';
@@ -333,11 +331,12 @@ export async function POST(
         image.mimeType,
       );
       if (!isAllowedPrivateBlobUrl(blob.url)) {
-        // A misconfigured store can answer with a public URL: remove the upload
-        // so the user's photos are not left behind in a bucket they cannot see.
-        // This is one of the two places private-store URLs are accepted; the
-        // public allow-list in `src/lib/blob-url.ts` never admits them.
-        await releaseBlobIfUnreferencedByAnyTenant(blob.url, {}, '[TikTok Photo Import]');
+        // A misconfigured store can answer with a public URL, or a host that is
+        // not pinned; remove the upload with the store token that wrote it so
+        // the user's photos are not left behind in a bucket they cannot see.
+        // The generic release helper re-applies the allow-list and would skip
+        // a URL that just failed it, so it is not used here.
+        await deleteTikTokBlob(blob.url).catch(() => undefined);
         throw new Error('Private Blob destination was not allowed');
       }
       uploadedUrls.push(blob.url);

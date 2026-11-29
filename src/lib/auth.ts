@@ -52,7 +52,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     async signIn({ user, account, profile }) {
       if (account?.provider === 'google' && user.email) {
         // A pending sign-up is discarded and a verified credentials account is
-        // linked so both sign-ins share one account. Legacy rows stay unlinked.
+        // linked so both sign-ins share one account. Legacy credentials rows are
+        // refused, so no duplicate can be created for a differently-cased address.
         const allowed = await resolveGoogleSignIn(
           user.email,
           account,

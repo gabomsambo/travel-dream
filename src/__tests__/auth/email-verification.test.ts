@@ -253,19 +253,36 @@ describe('public credential email verification', () => {
     expect(await db.select().from(accounts).where(eq(accounts.userId, verified.id))).toHaveLength(1);
   });
 
-  it('leaves a legacy unverified account unlinked so its password still works', async () => {
+  it('refuses Google for a mixed-case legacy credentials account so no duplicate row is created', async () => {
     const legacyHash = await bcrypt.hash('legacy password', 10);
     const [legacy] = await db.insert(users)
-      .values({ email: 'takeover@example.com', name: 'Legacy', hashedPassword: legacyHash })
+      .values({ email: 'Legacy@Example.com', name: 'Legacy', hashedPassword: legacyHash })
       .returning();
 
-    expect(await resolveGoogleSignIn('Takeover@Example.com', googleAccount('google-owner-1'), true)).toBe(true);
+    expect(await resolveGoogleSignIn('legacy@example.com', googleAccount('google-owner-1'), true)).toBe(false);
 
-    const row = await account('takeover@example.com');
-    expect(row.emailVerified).toBeNull();
-    expect(row.hashedPassword).toBe(legacyHash);
+    expect(await account('legacy@example.com')).toBeUndefined();
+    expect(await account('Legacy@Example.com')).toMatchObject({
+      id: legacy.id,
+      emailVerified: null,
+      hashedPassword: legacyHash,
+    });
     expect(await db.select().from(accounts).where(eq(accounts.userId, legacy.id))).toHaveLength(0);
-    await expect(authorizeCredentials('takeover@example.com', 'legacy password')).resolves.toBeTruthy();
+    await expect(authorizeCredentials('legacy@example.com', 'legacy password')).resolves.toBeTruthy();
+  });
+
+  it('lets a returning Google-only account through even before its email is verified', async () => {
+    const [googleUser] = await db.insert(users)
+      .values({ email: 'google-only@example.com', name: 'Google Only' })
+      .returning();
+
+    expect(await resolveGoogleSignIn('google-only@example.com', googleAccount('google-only'), true)).toBe(true);
+
+    expect(await account('google-only@example.com')).toMatchObject({
+      id: googleUser.id,
+      emailVerified: null,
+      hashedPassword: null,
+    });
   });
 
   it('refuses a Google sign-in that does not prove the email when an account already exists', async () => {

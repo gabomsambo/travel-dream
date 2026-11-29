@@ -19,6 +19,9 @@ function LoginForm() {
   const [message, setMessage] = useState("")
   const [emailToResend, setEmailToResend] = useState("")
   const [loading, setLoading] = useState(false)
+  const authError = searchParams.get('error')
+    ? "We couldn't complete the sign-in. Please try again or use your email and password."
+    : ""
 
   const handleCredentialsSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -76,7 +79,13 @@ function LoginForm() {
     setLoading(true)
     setError("")
     try {
-      await signIn("google", { callbackUrl })
+      const result = await signIn("google", { callbackUrl, redirect: false })
+      if (!result?.url) {
+        setError("Something went wrong. Please try again.")
+        setLoading(false)
+        return
+      }
+      window.location.href = result.url
     } catch {
       setError("Something went wrong. Please try again.")
       setLoading(false)
@@ -98,9 +107,9 @@ function LoginForm() {
         <p className="text-landing-secondary/80 text-sm mt-2">Log in to continue your adventure.</p>
       </div>
 
-      {error && (
+      {(error || authError) && (
         <div className="mb-4 p-3 bg-red-100 border border-red-200 text-red-700 rounded-xl text-sm">
-          {error}
+          {error || authError}
         </div>
       )}
 

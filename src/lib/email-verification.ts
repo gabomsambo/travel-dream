@@ -190,8 +190,10 @@ async function linkGoogleAccount(userId: string, account: Account): Promise<void
  * - Pending sign-up for the address: discard it, since it never logged in.
  * - Verified credentials account: link Google to it so both sign-ins reach the
  *   same account and the password keeps working.
- * - Legacy account from before verification existed: leave it unlinked, so its
- *   password keeps working and Auth.js answers OAuthAccountNotLinked.
+ * - Legacy credentials account from before verification existed: refuse the
+ *   sign-in, so no second row can be created for a differently-cased address
+ *   and its password keeps working.
+ * - Google-only account (no password): let the already-linked sign-in continue.
  *
  * A Google profile that does not assert `email_verified` may not take over an
  * existing account, so that sign-in is refused. Only Google is ever linked.
@@ -214,8 +216,9 @@ export async function resolveGoogleSignIn(
   }
   if (user.emailVerified) {
     await linkGoogleAccount(user.id, account);
+    return true;
   }
-  return true;
+  return user.hashedPassword === null;
 }
 
 /**

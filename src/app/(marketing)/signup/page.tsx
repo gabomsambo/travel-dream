@@ -56,7 +56,13 @@ function SignupForm() {
     setLoading(true)
     setError("")
     try {
-      await signIn("google", { callbackUrl })
+      const result = await signIn("google", { callbackUrl, redirect: false })
+      if (!result?.url) {
+        setError("Something went wrong. Please try again.")
+        setLoading(false)
+        return
+      }
+      window.location.href = result.url
     } catch {
       setError("Something went wrong. Please try again.")
       setLoading(false)

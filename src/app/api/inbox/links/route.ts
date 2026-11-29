@@ -8,8 +8,8 @@ export const runtime = 'nodejs';
 export const maxDuration = 60;
 
 const SaveLinkSchema = z.object({
-  url: z.string().trim().min(1).max(2048),
-  caption: z.string().max(8_000).optional(),
+  url: z.string().max(500).trim().min(1).max(2048),
+  caption: z.string().max(500).max(8_000).optional(),
 });
 
 export async function POST(request: NextRequest) {

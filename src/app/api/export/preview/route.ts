@@ -10,29 +10,29 @@ const PreviewRequestSchema = z.object({
   scope: z.discriminatedUnion('type', [
     z.object({
       type: z.literal('collection'),
-      collectionId: z.string().min(1)
+      collectionId: z.string().max(500).min(1)
     }),
     z.object({
       type: z.literal('library'),
       filters: z.object({
         status: z.enum(['library', 'inbox', 'archived']).optional(),
-        city: z.string().optional(),
-        country: z.string().optional(),
-        kind: z.string().optional(),
-        tags: z.array(z.string()).optional(),
-        vibes: z.array(z.string()).optional(),
+        city: z.string().max(500).optional(),
+        country: z.string().max(500).optional(),
+        kind: z.string().max(500).optional(),
+        tags: z.array(z.string().max(100)).max(100).optional(),
+        vibes: z.array(z.string().max(100)).max(100).optional(),
         hasCoords: z.boolean().optional(),
         minRating: z.number().min(0).max(5).optional(),
-        searchText: z.string().optional()
+        searchText: z.string().max(500).optional()
       }).optional()
     }),
     z.object({
       type: z.literal('selected'),
-      placeIds: z.array(z.string().min(1))
+      placeIds: z.array(z.string().max(200).min(1)).max(5000)
     })
   ]),
   preset: z.enum(['minimal', 'standard', 'complete', 'custom']).default('standard'),
-  customFields: z.array(z.string()).optional()
+  customFields: z.array(z.string().max(100)).max(100).optional()
 });
 
 function computeStats(places: Place[]): PreviewResponse['stats'] {
@@ -203,7 +203,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to generate preview',
+      error: 'Request failed',
       count: 0,
       preview: [],
       stats: { byKind: {} },

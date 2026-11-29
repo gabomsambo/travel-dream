@@ -8,8 +8,8 @@ export const runtime = 'nodejs';
 export const maxDuration = 30; // 30 seconds for merge operations
 
 const MergeRequestSchema = z.object({
-  sourceId: z.string().min(1, 'Source place ID is required'),
-  targetId: z.string().min(1, 'Target place ID is required')
+  sourceId: z.string().max(500).min(1, 'Source place ID is required'),
+  targetId: z.string().max(500).min(1, 'Target place ID is required')
 });
 
 interface MergeRequest {
@@ -129,7 +129,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Merge operation failed',
+        message: 'Request failed',
         timestamp: new Date().toISOString(),
       },
       { status: 500 }

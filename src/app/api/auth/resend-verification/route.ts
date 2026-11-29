@@ -9,7 +9,7 @@ import { deliverVerificationEmail, issueResendVerification } from '@/lib/email-v
 // Runs before a user is authenticated and must find an account by email, so it
 // cannot use `forUser`; the lookup lives in src/lib/email-verification.ts.
 
-const ResendSchema = z.object({ email: z.string().trim().email().max(254) });
+const ResendSchema = z.object({ email: z.string().max(500).trim().email().max(254) });
 const GENERIC_RESPONSE = {
   message: 'If an account can be verified with this email, a verification link will be sent shortly.',
 };

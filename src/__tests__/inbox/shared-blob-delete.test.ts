@@ -138,6 +138,19 @@ describe('shared blob cleanup on delete', () => {
     expect(deletedUrls()).toContain(ORPHAN_BLOB);
   });
 
+  it('does not include blob URLs in deletion failure logs', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mockDel.mockRejectedValueOnce(new Error(ORPHAN_BLOB));
+    await insertSharedScreenshotSource('src_orphan_log', ALICE.id, ORPHAN_BLOB);
+
+    try {
+      await deleteSource('src_orphan_log', ALICE.id);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(ORPHAN_BLOB);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('deletes the private thumbnail a source meta names when the source is deleted', async () => {
     const priorToken = process.env.TIKTOK_PRIVATE_BLOB_READ_WRITE_TOKEN;
     process.env.TIKTOK_PRIVATE_BLOB_READ_WRITE_TOKEN = 'test-private-store-token';

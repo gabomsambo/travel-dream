@@ -8,7 +8,7 @@ import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 export const runtime = 'nodejs';
 
 const DismissSchema = z.object({
-  sourceIds: z.array(z.string().min(1)).min(1).max(500),
+  sourceIds: z.array(z.string().max(500).min(1)).min(1).max(500),
   /** False puts a dismissed screenshot back on the Inbox (the Undo toast). */
   dismissed: z.boolean().optional().default(true),
 });

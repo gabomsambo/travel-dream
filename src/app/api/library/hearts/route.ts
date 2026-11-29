@@ -8,7 +8,7 @@ import { setHearts } from '@/lib/library/store';
  * caller's places are skipped rather than refused.
  */
 const HeartsSchema = z.object({
-  placeIds: z.array(z.string().min(1).max(200)).min(1).max(1000),
+  placeIds: z.array(z.string().max(500).min(1).max(200)).min(1).max(1000),
   on: z.boolean(),
 });
 

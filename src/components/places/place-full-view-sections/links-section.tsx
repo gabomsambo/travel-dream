@@ -7,6 +7,7 @@ import { Input } from "@/components/adapters/input"
 import { Label } from "@/components/adapters/label"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/adapters/card"
 import type { PlaceWithRelations } from "@/types/database"
+import { safeExternalUrl } from "@/lib/place-view/format"
 
 interface LinksSectionProps {
   place: PlaceWithRelations
@@ -133,14 +134,13 @@ export function LinksSection({ place }: LinksSectionProps) {
                       className="w-4 h-4 flex-shrink-0"
                     />
                   )}
-                  <a
-                    href={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-sm hover:underline truncate flex-1"
-                  >
-                    {link.url}
-                  </a>
+                  {safeExternalUrl(link.url) ? (
+                    <a href={safeExternalUrl(link.url)!} target="_blank" rel="noopener noreferrer" className="text-sm hover:underline truncate flex-1">
+                      {link.url}
+                    </a>
+                  ) : (
+                    <span className="text-sm truncate flex-1">{link.url}</span>
+                  )}
                   <ExternalLink className="h-4 w-4 text-muted-foreground flex-shrink-0" />
                 </div>
                 <Button

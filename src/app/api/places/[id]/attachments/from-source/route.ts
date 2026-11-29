@@ -12,9 +12,9 @@ const GoogleAttributionSchema = z.object({
   authorAttributions: z
     .array(
       z.object({
-        displayName: z.string(),
-        uri: z.string(),
-        photoUri: z.string().optional(),
+        displayName: z.string().max(500),
+        uri: z.string().max(500),
+        photoUri: z.string().max(500).optional(),
       }),
     )
     .default([]),
@@ -22,17 +22,17 @@ const GoogleAttributionSchema = z.object({
 
 const WikimediaAttributionSchema = z.object({
   kind: z.literal('wikimedia'),
-  authorText: z.string(),
-  licenseShortName: z.string(),
-  licenseUrl: z.string(),
-  descriptionUrl: z.string(),
+  authorText: z.string().max(500),
+  licenseShortName: z.string().max(500),
+  licenseUrl: z.string().max(500),
+  descriptionUrl: z.string().max(500),
 });
 
 const PexelsAttributionSchema = z.object({
   kind: z.literal('pexels'),
-  photographer: z.string(),
-  photographerUrl: z.string(),
-  photoUrl: z.string(),
+  photographer: z.string().max(500),
+  photographerUrl: z.string().max(500),
+  photoUrl: z.string().max(500),
 });
 
 const AttributionSchema = z.discriminatedUnion('kind', [
@@ -43,13 +43,13 @@ const AttributionSchema = z.discriminatedUnion('kind', [
 
 const BodySchema = z.object({
   source: z.enum(['google_places', 'wikimedia', 'pexels']),
-  sourceId: z.string().min(1),
-  thumbnailUrl: z.string().url().nullable(),
-  fullUrl: z.string().url().nullable(),
+  sourceId: z.string().max(500).min(1),
+  thumbnailUrl: z.string().max(500).url().nullable(),
+  fullUrl: z.string().max(500).url().nullable(),
   width: z.number().nullable(),
   height: z.number().nullable(),
   attribution: AttributionSchema,
-  caption: z.string().optional(),
+  caption: z.string().max(500).optional(),
   primary: z.enum(['if-first', 'always']).optional(),
 }).superRefine((body, ctx) => {
   if (body.source === 'google_places' && !isGooglePhotoName(body.sourceId)) {
@@ -98,7 +98,7 @@ export async function POST(
     }
     console.error('[from-source] error:', error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Internal error' },
+      { error: 'Request failed' },
       { status: 500 },
     );
   }

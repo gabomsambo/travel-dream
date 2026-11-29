@@ -12,13 +12,13 @@ import { z } from 'zod';
 export const runtime = 'nodejs';
 
 const DismissPairSchema = z.object({
-  placeId1: z.string().min(1),
-  placeId2: z.string().min(1),
+  placeId1: z.string().max(500).min(1),
+  placeId2: z.string().max(500).min(1),
 });
 
 const DismissRequestSchema = z.object({
   pairs: z.array(DismissPairSchema).min(1).max(100),
-  reason: z.string().optional(),
+  reason: z.string().max(500).optional(),
 });
 
 const UndismissRequestSchema = z.object({
@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Failed to dismiss duplicates',
+        message: 'Request failed',
         timestamp: new Date().toISOString(),
       },
       { status: 500 }
@@ -159,7 +159,7 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Failed to undismiss duplicates',
+        message: 'Request failed',
         timestamp: new Date().toISOString(),
       },
       { status: 500 }
@@ -192,7 +192,7 @@ export async function GET() {
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Failed to get dismissed duplicates',
+        message: 'Request failed',
         timestamp: new Date().toISOString(),
       },
       { status: 500 }

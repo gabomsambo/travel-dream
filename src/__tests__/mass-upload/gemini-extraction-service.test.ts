@@ -86,6 +86,14 @@ describe('GeminiExtractionService', () => {
     expect(result.places[24].name).toBe('Place 24');
   });
 
+  it('rejects model output with an excessive place count before normalization', async () => {
+    mockGenerateContent.mockResolvedValue(
+      createGeminiResponse(Array.from({ length: 101 }, (_, i) => ({ ...validPlace, name: `Place ${i}` }))),
+    );
+
+    await expect(service.extractFromImage(pngBuffer, 'test.png', 'user-a')).rejects.toThrow();
+  });
+
   it('coerces a malformed paid response rather than failing the screenshot', async () => {
     mockGenerateContent.mockResolvedValue(
       createGeminiResponse(

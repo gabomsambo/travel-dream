@@ -15,6 +15,7 @@ import {
   SelectValue,
 } from "@/components/adapters/select"
 import type { PlaceWithRelations } from "@/types/database"
+import { safeExternalUrl } from "@/lib/place-view/format"
 
 interface LinksTabProps {
   place: PlaceWithRelations
@@ -191,8 +192,8 @@ export function LinksTab({ place }: LinksTabProps) {
                 )}
 
                 <div className="flex-1 min-w-0">
-                  <a
-                    href={link.url}
+                  {safeExternalUrl(link.url) ? <a
+                    href={safeExternalUrl(link.url)!}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-1 text-sm font-medium
@@ -200,7 +201,7 @@ export function LinksTab({ place }: LinksTabProps) {
                   >
                     {link.title || link.url}
                     <ExternalLink className="h-3 w-3" />
-                  </a>
+                  </a> : <span className="text-sm font-medium">{link.title || link.url}</span>}
                   <p className="text-xs text-muted-foreground truncate">
                     {link.url}
                   </p>

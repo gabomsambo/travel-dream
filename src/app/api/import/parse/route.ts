@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Failed to parse file',
+        message: 'Request failed',
       },
       { status: 500 }
     );

@@ -11,9 +11,9 @@ import { deliverVerificationEmail, registerCredentialsAccount } from '@/lib/emai
 // account writes live in src/lib/email-verification.ts.
 
 const RegisterSchema = z.object({
-  name: z.string().trim().min(1).max(100),
-  email: z.string().trim().email().max(254),
-  password: z.string().min(8).max(128),
+  name: z.string().max(500).trim().min(1).max(100),
+  email: z.string().max(500).trim().email().max(254),
+  password: z.string().max(500).min(8).max(128),
 });
 
 const GENERIC_RESPONSE = {

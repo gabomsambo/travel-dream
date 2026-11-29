@@ -45,7 +45,7 @@ export async function DELETE(
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Delete failed',
+        message: 'Request failed',
       },
       { status: 500 }
     );

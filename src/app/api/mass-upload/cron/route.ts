@@ -82,7 +82,7 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     console.error('[MassUpload Cron] Fatal error:', error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Cron failed' },
+      { error: 'Request failed' },
       { status: 500 }
     );
   }

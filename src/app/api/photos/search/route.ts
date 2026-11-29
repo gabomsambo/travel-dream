@@ -11,8 +11,8 @@ export const runtime = 'nodejs';
 
 const QuerySchema = z.object({
   source: z.enum(['google_places', 'wikimedia', 'pexels']),
-  q: z.string().min(1).max(200),
-  placeId: z.string().min(1),
+  q: z.string().max(500).min(1).max(200),
+  placeId: z.string().max(500).min(1),
   page: z.coerce.number().int().min(1).default(1),
 });
 
@@ -65,7 +65,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
     if (error instanceof SpendLimitError) {
-      return NextResponse.json({ error: error.message }, { status: error.code === 'limit' ? 429 : 503 });
+      return NextResponse.json({ error: 'Request failed' }, { status: error.code === 'limit' ? 429 : 503 });
     }
     if (error instanceof z.ZodError) {
       return NextResponse.json(
@@ -90,7 +90,7 @@ export async function GET(request: NextRequest) {
     }
     console.error('[photos/search] error:', error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Upstream error' },
+      { error: 'Request failed' },
       { status: 502 },
     );
   }

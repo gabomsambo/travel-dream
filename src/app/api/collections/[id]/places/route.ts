@@ -5,7 +5,7 @@ import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { NotFoundError } from '@/lib/db-utils';
 
 const AddPlacesSchema = z.object({
-  placeIds: z.array(z.string())
+  placeIds: z.array(z.string().max(200)).max(100)
     .min(1, 'At least one place ID is required')
     .max(100, 'Cannot add more than 100 places at once'),
 });
@@ -34,7 +34,7 @@ export async function POST(
         if (error instanceof NotFoundError) notFoundCount++;
         results.failed.push({
           placeId,
-          error: error instanceof Error ? error.message : 'Unknown error',
+          error: 'Request failed',
         });
       }
     }
@@ -80,7 +80,7 @@ export async function POST(
       {
         status: 'error',
         message: 'Failed to add places to collection',
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: 'Request failed',
       },
       { status: 500 }
     );

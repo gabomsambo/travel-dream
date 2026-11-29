@@ -3,6 +3,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/adapters/card"
 import { Badge } from "@/components/adapters/badge"
 import type { PlaceWithRelations } from "@/types/database"
+import { safeExternalUrl } from "@/lib/place-view/format"
 
 interface SourcesSectionProps {
   place: PlaceWithRelations
@@ -40,14 +41,14 @@ export function SourcesSection({ place }: SourcesSectionProps) {
                   {source.meta?.filename && (
                     <div className="text-sm font-medium">{source.meta.filename}</div>
                   )}
-                  {source.meta?.url && (
+                  {safeExternalUrl(source.meta?.url) && (
                     <a
-                      href={source.meta.url}
+                      href={safeExternalUrl(source.meta?.url)!}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-sm text-blue-600 hover:underline"
                     >
-                      {source.meta.url}
+                      {source.meta?.url}
                     </a>
                   )}
                   {source.uri && source.type === 'screenshot' && (

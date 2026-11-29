@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
 
     const errorResponse: ExportErrorResponse = {
       status: 'error',
-      message: error instanceof Error ? error.message : 'Failed to export data',
+      message: 'Request failed',
       timestamp: new Date().toISOString()
     };
 

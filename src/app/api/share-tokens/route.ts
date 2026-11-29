@@ -9,7 +9,7 @@ import {
 } from '@/lib/phone-share-tokens';
 
 const CreateSchema = z.object({
-  name: z.string().trim().min(1).max(SHARE_TOKEN_NAME_MAX),
+  name: z.string().max(500).trim().min(1).max(SHARE_TOKEN_NAME_MAX),
 });
 
 const noStore = { 'Cache-Control': 'no-store' };

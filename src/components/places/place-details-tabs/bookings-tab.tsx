@@ -5,6 +5,7 @@ import { Badge } from "@/components/adapters/badge"
 import { Card } from "@/components/adapters/card"
 import { Separator } from "@/components/adapters/separator"
 import type { PlaceWithRelations } from "@/types/database"
+import { safeExternalUrl } from "@/lib/place-view/format"
 
 interface BookingsTabProps {
   place: PlaceWithRelations
@@ -82,9 +83,9 @@ export function BookingsTab({ place }: BookingsTabProps) {
                     {reservation.bookingPlatform && (
                       <div className="text-sm">
                         <span className="text-muted-foreground">Via: </span>
-                        {reservation.bookingUrl ? (
+                        {safeExternalUrl(reservation.bookingUrl) ? (
                           <a
-                            href={reservation.bookingUrl}
+                            href={safeExternalUrl(reservation.bookingUrl)!}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="text-blue-600 hover:underline inline-flex
@@ -167,11 +168,11 @@ export function BookingsTab({ place }: BookingsTabProps) {
             </div>
           )}
 
-          {place.website && (
+          {safeExternalUrl(place.website) && (
             <div className="flex items-center gap-2">
               <Globe className="h-4 w-4 text-muted-foreground" />
               <a
-                href={place.website}
+                href={safeExternalUrl(place.website)!}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-blue-600 hover:underline inline-flex items-center gap-1"

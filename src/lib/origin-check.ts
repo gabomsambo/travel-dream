@@ -11,25 +11,12 @@ type OriginRequest = {
 };
 
 /**
- * Token-authenticated Shortcut posts, the installed-app share target, and
- * CRON_SECRET workers are not browser sessions on tabidreams.com. A present
- * but foreign Origin must not 403 them.
+ * Token-authenticated Shortcut posts and CRON_SECRET workers are not browser
+ * sessions on tabidreams.com. A present but foreign Origin must not 403 them.
  */
 export function isOriginCheckExempt(pathname: string): boolean {
-  if (pathname === '/api/share/links' || pathname.startsWith('/api/share/links/')) return true;
-  if (pathname === '/share-target' || pathname.startsWith('/share-target/')) return true;
+  if (pathname === '/api/share/links') return true;
   return isCronSecretPath(pathname);
-}
-
-/**
- * Local `next dev` and `next start` both need http://localhost. The production
- * build used for the local check runs with NODE_ENV=production and no
- * VERCEL_ENV; Vercel production sets VERCEL_ENV=production. A browser cannot
- * forge Origin, so allowing localhost outside that environment does not open
- * a cross-site hole on the public site.
- */
-export function localOriginsAllowed(): boolean {
-  return process.env.VERCEL_ENV !== 'production';
 }
 
 export function isAllowedApiOrigin(origin: string): boolean {
@@ -42,7 +29,10 @@ export function isAllowedApiOrigin(origin: string): boolean {
   // An Origin is scheme + host + port. A path, query, or userinfo is not one.
   if (url.origin.toLowerCase() !== origin.toLowerCase()) return false;
   if (url.origin === PRODUCTION_ORIGIN) return true;
-  if (!localOriginsAllowed()) return false;
+  // Loopback is for local `next dev` and docker dev, which run with
+  // NODE_ENV=development. `next start`, Vercel preview and Vercel production
+  // all run with NODE_ENV=production and must reject it.
+  if (process.env.NODE_ENV !== 'development') return false;
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
   // Node reports the IPv6 hostname with brackets (`[::1]`); the URL spec leaves
   // them off (`::1`). Accept both.
@@ -52,7 +42,7 @@ export function isAllowedApiOrigin(origin: string): boolean {
 
 /**
  * Reject non-GET `/api/*` calls whose Origin is present and not the public
- * site (localhost outside Vercel production). A missing Origin is allowed:
+ * site (loopback is allowed only in development). A missing Origin is allowed:
  * browsers send Origin on cross-site writes, and server-to-server callers
  * often send none. Returns null when the request may proceed.
  */

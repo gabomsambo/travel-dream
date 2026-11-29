@@ -99,10 +99,13 @@ import { NextRequest } from 'next/server';
 import middleware from '@/middleware';
 
 const ORIGINAL_VERCEL_ENV = process.env.VERCEL_ENV;
+const ORIGINAL_NODE_ENV = process.env.NODE_ENV;
 
 afterEach(() => {
   if (ORIGINAL_VERCEL_ENV === undefined) delete process.env.VERCEL_ENV;
   else process.env.VERCEL_ENV = ORIGINAL_VERCEL_ENV;
+  if (ORIGINAL_NODE_ENV === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = ORIGINAL_NODE_ENV;
 });
 
 const run = middleware as (req: NextRequest) => Promise<Response>;
@@ -119,7 +122,6 @@ describe('middleware Origin check', () => {
     expect(rejected.status).toBe(403);
     expect(await rejected.json()).toEqual({ error: 'cross-origin' });
 
-    delete process.env.VERCEL_ENV;
     const allowed = await call('POST', '/api/places', 'https://tabidreams.com');
     expect(allowed.status).not.toBe(403);
     expect(allowed.headers.get('location')).toContain('/login');
@@ -131,6 +133,9 @@ describe('middleware Origin check', () => {
   it('does not reject the Shortcut, the share target, or CRON_SECRET routes', async () => {
     const shortcut = await call('POST', '/api/share/links', 'https://shortcuts.example');
     expect(shortcut.status).not.toBe(403);
+
+    const subpath = await call('POST', '/api/share/links/extra', 'https://shortcuts.example');
+    expect(subpath.status).toBe(403);
 
     const shareTarget = await call('POST', '/share-target', 'https://android.example');
     expect(shareTarget.status).not.toBe(403);
@@ -147,11 +152,15 @@ describe('middleware Origin check', () => {
     }
   });
 
-  it('rejects localhost Origins on Vercel production and allows them locally', async () => {
-    process.env.VERCEL_ENV = 'production';
+  it('rejects a loopback Origin unless NODE_ENV is development', async () => {
+    process.env.NODE_ENV = 'production';
+    expect((await call('POST', '/api/places', 'http://localhost:3000')).status).toBe(403);
+
+    process.env.VERCEL_ENV = 'preview';
     expect((await call('POST', '/api/places', 'http://localhost:3000')).status).toBe(403);
 
     delete process.env.VERCEL_ENV;
+    process.env.NODE_ENV = 'development';
     expect((await call('POST', '/api/places', 'http://localhost:3000')).status).not.toBe(403);
   });
 });

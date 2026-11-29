@@ -2,8 +2,9 @@
  * Browser security headers for next.config.js `headers()`.
  *
  * The full content-security policy ships as Content-Security-Policy-Report-Only.
- * Mapbox GL needs blob workers plus its API hosts, client uploads talk to
- * Vercel Blob, and BotID's challenge script is loaded from this origin (the
+ * Mapbox GL needs blob workers plus its API hosts, client uploads PUT bytes to
+ * https://vercel.com/api/blob and read from Vercel Blob, and BotID's challenge
+ * script is loaded from this origin (the
  * withBotId proxy) with api.vercel.com as its upstream. Violations stay in the
  * browser console; there is no report collector to spam.
  *
@@ -57,6 +58,7 @@ const REPORT_ONLY_POLICY = [
     'https://*.tiles.mapbox.com',
     'https://*.public.blob.vercel-storage.com',
     'https://*.private.blob.vercel-storage.com',
+    'https://vercel.com',
     'https://api.vercel.com',
     'https://va.vercel-scripts.com',
     'https://vitals.vercel-insights.com',

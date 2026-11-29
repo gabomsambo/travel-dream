@@ -78,6 +78,7 @@ describe('security headers', () => {
     expect(directive(policy, 'img-src')).toContain('https://thumb.wikimedia.org');
     expect(directive(policy, 'img-src')).toContain('https://*.googleusercontent.com');
     expect(directive(policy, 'connect-src')).toContain('https://*.public.blob.vercel-storage.com');
+    expect(directive(policy, 'connect-src')).toContain('https://vercel.com');
     expect(directive(policy, 'script-src')).toContain('https://api.vercel.com');
     expect(directive(policy, 'connect-src')).toContain('https://api.vercel.com');
     expect(directive(policy, 'frame-ancestors')).toBe("frame-ancestors 'none'");

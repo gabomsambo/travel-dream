@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { parseAddressComponents } from '@/lib/address-parser';
 import { GOOGLE_PLACES_LANGUAGE } from '@/lib/city-names';
 import { usablePin } from '@/lib/place-coords';
@@ -149,14 +150,20 @@ export class GooglePlacesEnrichmentService {
       cacheKey('places-query', queryKey),
       60 * 60 * 12,
       async () => {
-        const placeId = await this.autocomplete(place, userId, signal);
-        return { value: placeId ? await this.getDetails(placeId, userId, signal) : null };
+        const sessionToken = randomUUID();
+        const placeId = await this.autocomplete(place, sessionToken, userId, signal);
+        return { value: placeId ? await this.getDetails(placeId, sessionToken, userId, signal) : null };
       },
     );
     return cached.value;
   }
 
-  private async autocomplete(place: GeminiExtractedPlace, userId: string, signal?: AbortSignal): Promise<string | null> {
+  private async autocomplete(
+    place: GeminiExtractedPlace,
+    sessionToken: string,
+    userId: string,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
     const queryParts = [place.name];
     if (place.city) queryParts.push(place.city);
     if (place.country) queryParts.push(place.country);
@@ -168,6 +175,8 @@ export class GooglePlacesEnrichmentService {
     url.searchParams.set('types', 'establishment|geocode');
     // English locality names, matching the Add Place picker and details route.
     url.searchParams.set('language', GOOGLE_PLACES_LANGUAGE);
+    // Bills the paired details call inside the same session instead of alone.
+    url.searchParams.set('sessiontoken', sessionToken);
 
     const data = await this.callGoogle<{ predictions?: Array<{ place_id: string }> }>(
       url,
@@ -181,16 +190,26 @@ export class GooglePlacesEnrichmentService {
     return data.predictions?.[0]?.place_id ?? null;
   }
 
-  private async getDetails(placeId: string, userId: string, signal?: AbortSignal): Promise<GoogleEnrichmentResult | null> {
+  private async getDetails(
+    placeId: string,
+    sessionToken: string,
+    userId: string,
+    signal?: AbortSignal,
+  ): Promise<GoogleEnrichmentResult | null> {
     const cached = await getOrLoadCachedJson<{ value: GoogleEnrichmentResult | null }>(
       cacheKey('places-details', placeId),
       60 * 60 * 24 * 7,
-      async () => ({ value: await this.fetchDetails(placeId, userId, signal) }),
+      async () => ({ value: await this.fetchDetails(placeId, sessionToken, userId, signal) }),
     );
     return cached.value;
   }
 
-  private async fetchDetails(placeId: string, userId: string, signal?: AbortSignal): Promise<GoogleEnrichmentResult | null> {
+  private async fetchDetails(
+    placeId: string,
+    sessionToken: string,
+    userId: string,
+    signal?: AbortSignal,
+  ): Promise<GoogleEnrichmentResult | null> {
     const url = new URL('https://maps.googleapis.com/maps/api/place/details/json');
     url.searchParams.set('place_id', placeId);
     url.searchParams.set('key', this.apiKey);
@@ -199,6 +218,7 @@ export class GooglePlacesEnrichmentService {
       'place_id,name,formatted_address,geometry,address_components,opening_hours'
     );
     url.searchParams.set('language', GOOGLE_PLACES_LANGUAGE);
+    url.searchParams.set('sessiontoken', sessionToken);
 
     const data = await this.callGoogle<{
       result?: {

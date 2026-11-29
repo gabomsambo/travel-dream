@@ -256,6 +256,9 @@ describe('GooglePlacesEnrichmentService', () => {
       expect(autocompleteUrl).toContain('language=en');
       const detailsUrl: string = (global.fetch as jest.Mock).mock.calls[1][0];
       expect(detailsUrl).toContain('language=en');
+      const sessionToken = new URL(autocompleteUrl).searchParams.get('sessiontoken');
+      expect(sessionToken).toBeTruthy();
+      expect(new URL(detailsUrl).searchParams.get('sessiontoken')).toBe(sessionToken);
     });
   });
 

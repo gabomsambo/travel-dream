@@ -7,6 +7,7 @@ export const SPEND_PROVIDERS = [
   'gemini-text',
   'places-autocomplete',
   'places-details',
+  'places-geocode',
   'places-search',
   'places-photo',
   'openai',
@@ -45,6 +46,7 @@ const DEFAULT_LIMITS: Record<SpendProvider, SpendLimits> = {
   'gemini-text': { global: 500, user: 100 },
   'places-autocomplete': { global: 1500, user: 300 },
   'places-details': { global: 1000, user: 200 },
+  'places-geocode': { global: 1000, user: 200 },
   'places-search': { global: 300, user: 60 },
   'places-photo': { global: 1000, user: 200 },
   openai: { global: 100, user: 20 },
@@ -54,7 +56,7 @@ const DEFAULT_LIMITS: Record<SpendProvider, SpendLimits> = {
   'blob-bytes': { global: 10 * 1024 * 1024 * 1024, user: 5 * 1024 * 1024 * 1024 },
 };
 
-const RESERVE_SCRIPT = `
+export const RESERVE_SCRIPT = `
 local globalCurrent = tonumber(redis.call('GET', KEYS[1]) or '0')
 local userCurrent = tonumber(redis.call('GET', KEYS[2]) or '0')
 local amount = tonumber(ARGV[1])

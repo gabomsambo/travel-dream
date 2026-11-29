@@ -246,6 +246,7 @@ function PinCheck({
   const [trackedLookupKey, setTrackedLookupKey] = React.useState(lookupKey)
   const [trackedGenerationKey, setTrackedGenerationKey] = React.useState(generationKey)
   const requestRef = React.useRef(0)
+  const sessionTokenRef = React.useRef<string | null>(null)
   const adoptedGenerationRef = React.useRef<string | null>(null)
   if (
     adoptedGenerationRef.current !== null &&
@@ -285,7 +286,8 @@ function PinCheck({
     setError(null)
     setUnavailable(false)
     try {
-      const params = new URLSearchParams({ q: query })
+      if (!sessionTokenRef.current) sessionTokenRef.current = crypto.randomUUID()
+      const params = new URLSearchParams({ q: query, sessionToken: sessionTokenRef.current })
       const response = await fetch(`/api/review/places/${encodeURIComponent(place.id)}/branches?${params}`)
       const body = await response.json().catch(() => null) as { candidates?: BranchCandidate[]; unavailable?: boolean; message?: string } | null
       if (requestId !== requestRef.current) return
@@ -308,11 +310,13 @@ function PinCheck({
     setError(null)
     try {
       const params = new URLSearchParams({ googlePlaceId: candidate.googlePlaceId })
+      if (sessionTokenRef.current) params.set('sessionToken', sessionTokenRef.current)
       const response = await fetch(`/api/review/places/${encodeURIComponent(place.id)}/pin?${params}`)
       const body = await response.json().catch(() => null) as { pin?: PinDetails | null; unavailable?: boolean; message?: string } | null
       if (requestId !== requestRef.current) return
       if (!response.ok) throw new Error(body?.message || "We couldn't pin that one. Try again.")
       if (body?.unavailable || !body?.pin) throw new Error("Place search isn't available right now.")
+      sessionTokenRef.current = null
       if (!body.pin.coords) throw new Error("That match has no pin. Try another.")
       const current = fieldsRef.current
       const patch: Record<string, unknown> = {

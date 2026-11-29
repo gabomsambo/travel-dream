@@ -12,7 +12,15 @@ jest.mock('@/lib/auth-helpers', () => ({
   requireAuthForApi: jest.fn(),
   isAuthError: jest.fn((error: unknown) => error instanceof Error && error.message === 'Unauthorized'),
 }));
-jest.mock('@/lib/spend-guard', () => ({ reserveSpend: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('@/lib/spend-guard', () => ({
+  reserveSpend: jest.fn().mockResolvedValue(undefined),
+  SpendLimitError: class SpendLimitError extends Error {
+    constructor(readonly code: 'limit' | 'unavailable', provider: string) {
+      super(`spend ${code}: ${provider}`);
+      this.name = 'SpendLimitError';
+    }
+  },
+}));
 jest.mock('@vercel/blob', () => ({
   put: jest.fn(),
   del: jest.fn().mockResolvedValue(undefined),
@@ -26,6 +34,7 @@ jest.mock('@/lib/link-import/providers/tiktok-page', () => ({
 
 import { NextRequest } from 'next/server';
 import { requireAuthForApi } from '@/lib/auth-helpers';
+import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
 import { put, get, del } from '@vercel/blob';
 import { createTikTokPageProvider, tiktokPageProvider } from '@/lib/link-import/providers/tiktok-page';
 import type { TikTokCacheEntry, TikTokGuardrails } from '@/lib/link-import/tiktok-guardrails';
@@ -395,6 +404,29 @@ describe('TikTok private photo routes', () => {
       args: [ALICE.id],
     });
     expect(imported.rows).toHaveLength(0);
+  });
+
+  it('reserves the carousel bytes once and answers 429 when the blob ceiling is reached', async () => {
+    await insertLinkSource('src_alice_link', ALICE.id, ALICE_TIKTOK_LINK, 'alicecreator', '7694185850497666335');
+    (tiktokPageProvider.getDetails as jest.Mock).mockResolvedValue({
+      details: { authorHandle: 'alicecreator', contentKind: 'photo' },
+      transient: {
+        imageRefs: [
+          { url: 'https://p16-sign.tiktokcdn.com/one.jpg?x-expires=1900000000', expiresAt: 1_900_000_000_000 },
+          { url: 'https://p16-sign.tiktokcdn.com/two.jpg?x-expires=1900000000', expiresAt: 1_900_000_000_000 },
+        ],
+      },
+    });
+    (reserveSpend as jest.Mock).mockRejectedValueOnce(new SpendLimitError('limit', 'blob-bytes'));
+
+    const response = await importPhotos(new NextRequest('https://tabidreams.com/api/inbox/links/src_alice_link/import-photos', { method: 'POST' }) as never, {
+      params: Promise.resolve({ sourceId: 'src_alice_link' }),
+    });
+
+    expect(response.status).toBe(429);
+    expect(put).not.toHaveBeenCalled();
+    expect(reserveSpend).toHaveBeenCalledTimes(1);
+    expect(reserveSpend).toHaveBeenCalledWith('blob-bytes', ALICE.id, 2 * imageBytes.byteLength);
   });
 
   it('answers an unexpected failure with a generic message and logs the detail', async () => {

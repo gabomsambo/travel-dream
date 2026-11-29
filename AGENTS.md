@@ -315,7 +315,7 @@ whose cache would keep Google image bytes.
 
 The owner's bar is "drop 500 images and walk away": a screenshot that uploaded successfully must
 not end up `failed` from a single clock-out, kill, or race. The same queue also processes Inbox
-`type=url` link sources: for a TikTok post it may first read the page and cache the result
+`type=url` link sources: for a TikTok or Instagram post it may first read the page and cache the result
 (`linkTextForExtraction`), then extracts with `extractFromText`; those insert already `queued`
 through `saveSocialLink` and never use an upload session.
 

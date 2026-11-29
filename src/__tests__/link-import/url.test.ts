@@ -14,6 +14,14 @@ describe('parseSocialLink', () => {
     ['https://vt.tiktok.com/ZMxyz1234/', 'tiktok-short'],
     ['https://www.instagram.com/p/C8abcDEFghi/?igsh=abc&utm_source=share', 'instagram-post'],
     ['https://www.instagram.com/reel/C8abcDEFghi/?igsh=abc', 'instagram-reel'],
+    ['https://instagram.com/reels/C8abcDEFghi/?igshid=abc', 'instagram-reel'],
+    ['https://www.instagram.com/tv/C8abcDEFghi/', 'instagram-video'],
+    ['https://www.instagram.com/share/p/BAMyqDSZOKl/?igsh=abc', 'instagram-share'],
+    ['https://www.instagram.com/share/reel/BAMyqDSZOKl/?igsh=abc', 'instagram-share'],
+    ['https://www.instagram.com/share/BAMyqDSZOKl', 'instagram-share'],
+    ['https://www.instagram.com/gencat/p/CQdSTP1CJ5z/', 'instagram-post'],
+    ['https://www.instagram.com/mmeowmmia/reel/DLHx_WNoXoY/', 'instagram-reel'],
+    ['https://instagr.am/p/C8abcDEFghi/?igsh=abc', 'instagram-post'],
   ])('classifies %s as %s', (url, kind) => {
     const result = parseSocialLink(url);
     expect(result.supported).toBe(true);
@@ -59,6 +67,53 @@ describe('parseSocialLink', () => {
         needsResolution: true,
         canonicalUrl: 'https://www.tiktok.com/t/ZP9ypcSbqemMt-CSPsh/?poisharing=Ajuda',
       },
+    });
+  });
+
+  it('canonicalizes Instagram share variants to their shortcode and removes tracking values', () => {
+    expect(parseSocialLink('https://m.instagram.com/reels/C8abcDEFghi/?igsh=abc&igshid=def&utm_source=share'))
+      .toMatchObject({
+        supported: true,
+        link: {
+          platform: 'instagram',
+          kind: 'instagram-reel',
+          postId: 'C8abcDEFghi',
+          canonicalUrl: 'https://www.instagram.com/reel/C8abcDEFghi/',
+        },
+      });
+    expect(parseSocialLink('https://instagr.am/p/C8abcDEFghi/?igsh=abc')).toMatchObject({
+      supported: true,
+      link: { kind: 'instagram-post', postId: 'C8abcDEFghi', canonicalUrl: 'https://www.instagram.com/p/C8abcDEFghi/' },
+    });
+  });
+
+  it('keeps an Instagram share token out of postId until the share link is resolved', () => {
+    const result = parseSocialLink('https://www.instagram.com/share/p/BAMyqDSZOKl/?igsh=abc&utm_source=ig_web');
+    expect(result).toMatchObject({
+      supported: true,
+      link: {
+        platform: 'instagram',
+        kind: 'instagram-share',
+        needsResolution: true,
+        canonicalUrl: 'https://www.instagram.com/share/p/BAMyqDSZOKl/',
+      },
+    });
+    if (result.supported) expect(result.link.postId).toBeUndefined();
+    expect(parseSocialLink('https://www.instagram.com/share/stories/BAMyqDSZOKl/').supported).toBe(false);
+  });
+
+  it('canonicalizes the profile-scoped URLs Instagram publishes as og:url', () => {
+    expect(parseSocialLink('https://www.instagram.com/gencat/p/CQdSTP1CJ5z/')).toMatchObject({
+      supported: true,
+      link: { kind: 'instagram-post', postId: 'CQdSTP1CJ5z', canonicalUrl: 'https://www.instagram.com/p/CQdSTP1CJ5z/' },
+    });
+    expect(parseSocialLink('https://www.instagram.com/mmeowmmia/reel/DLHx_WNoXoY/')).toMatchObject({
+      supported: true,
+      link: { kind: 'instagram-reel', postId: 'DLHx_WNoXoY', canonicalUrl: 'https://www.instagram.com/reel/DLHx_WNoXoY/' },
+    });
+    expect(parseSocialLink('https://www.instagram.com/gencat/tv/CQdSTP1CJ5z/')).toMatchObject({
+      supported: true,
+      link: { kind: 'instagram-video', postId: 'CQdSTP1CJ5z', canonicalUrl: 'https://www.instagram.com/tv/CQdSTP1CJ5z/' },
     });
   });
 

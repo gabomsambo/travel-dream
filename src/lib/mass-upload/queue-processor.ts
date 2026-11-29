@@ -22,8 +22,9 @@ import { getGooglePlacesEnrichmentService, GooglePlacesUnavailableError } from '
 import { QUEUE_CONFIG } from './queue-config';
 import { extractionContext } from '@/lib/link-import/extraction-context';
 import { withTikTokTaggedPlace } from '@/lib/link-import/tiktok-place';
-import { isLinkDetails, isLinkProviderResult } from '@/lib/link-import/details';
+import { isLinkDetails, isLinkProviderResult, type LinkDetailsProvider } from '@/lib/link-import/details';
 import { tiktokPageProvider } from '@/lib/link-import/providers/tiktok-page';
+import { instagramPreviewProvider } from '@/lib/link-import/providers/instagram-preview';
 import { isAllowedBlobUrl } from '@/lib/blob-url';
 import {
   deleteTikTokBlob,
@@ -521,6 +522,23 @@ async function runPipeline(
   return created.createdCount;
 }
 
+function pageReaderFor(link: NonNullable<Source['meta']>['link']): {
+  name: string;
+  label: string;
+  getDetails: LinkDetailsProvider['getDetails'];
+} | null {
+  if (!link?.postId) return null;
+  if (link.platform === 'tiktok') {
+    if (!link.handle || (link.kind !== 'tiktok-photo' && link.kind !== 'tiktok-video')) return null;
+    return { name: 'tiktok-page', label: 'TikTok', getDetails: tiktokPageProvider.getDetails };
+  }
+  if (link.platform === 'instagram') {
+    if (!['instagram-post', 'instagram-reel', 'instagram-video'].includes(link.kind)) return null;
+    return { name: 'instagram-preview', label: 'Instagram', getDetails: instagramPreviewProvider.getDetails };
+  }
+  return null;
+}
+
 async function linkTextForExtraction(
   source: Source,
   meta: NonNullable<Source['meta']>,
@@ -529,20 +547,18 @@ async function linkTextForExtraction(
 ): Promise<string> {
   const link = meta.link;
   const fallback = source.ocrText ?? '';
-  if (!link || link.platform !== 'tiktok' || !link.postId || !link.handle ||
-      (link.kind !== 'tiktok-photo' && link.kind !== 'tiktok-video')) {
-    return fallback;
-  }
+  const reader = pageReaderFor(link);
+  if (!link || !reader) return fallback;
 
-  const previous = link.providers.find((record) => record.provider === 'tiktok-page');
+  const previous = link.providers.find((record) => record.provider === reader.name);
   if (previous?.status === 'ok') return fallback;
 
   signal.throwIfAborted();
-  let output: Awaited<ReturnType<typeof tiktokPageProvider.getDetails>>;
+  let output: Awaited<ReturnType<LinkDetailsProvider['getDetails']>>;
   try {
-    output = await tiktokPageProvider.getDetails(link, { userId: source.userId });
+    output = await reader.getDetails(link, { userId: source.userId });
   } catch {
-    throw new ProcessingInterrupted('TikTok page read was interrupted', 'upstream');
+    throw new ProcessingInterrupted(`${reader.label} page read was interrupted`, 'upstream');
   }
 
   const result = isLinkProviderResult(output) ? output : undefined;
@@ -551,7 +567,7 @@ async function linkTextForExtraction(
   // Both the busy app-wide slot and a spent daily allowance are waits, not
   // verdicts: excess reads queue until there is room rather than being dropped.
   if (reason === 'throttled' || reason === 'daily_limit') {
-    throw new ProcessingDeferred(`TikTok page read deferred: ${reason}`);
+    throw new ProcessingDeferred(`${reader.label} page read deferred: ${reason}`);
   }
   // A read the reader could not complete right now (breaker open, a cached
   // negative or exhausted retry, or the guardrails unavailable) is not a
@@ -563,13 +579,13 @@ async function linkTextForExtraction(
   if (!details) {
     if (!reason) return fallback;
     const pageRecord: LinkProviderRecord = {
-      provider: 'tiktok-page',
+      provider: reader.name,
       status: 'empty',
       reason,
       fetchedAt: new Date().toISOString(),
     };
-    const providers = link.providers.some((record) => record.provider === 'tiktok-page')
-      ? link.providers.map((record) => (record.provider === 'tiktok-page' ? pageRecord : record))
+    const providers = link.providers.some((record) => record.provider === reader.name)
+      ? link.providers.map((record) => (record.provider === reader.name ? pageRecord : record))
       : [...link.providers, pageRecord];
     await cacheSourceProcessingWork(source.id, leaseId, {
       deferredLinkRead: {
@@ -592,13 +608,13 @@ async function linkTextForExtraction(
   const text = extractionContext(link, caption, merged);
   const fetchedAt = new Date().toISOString();
   const pageRecord: LinkProviderRecord = {
-    provider: 'tiktok-page',
+    provider: reader.name,
     status: 'ok',
     details,
     fetchedAt,
   };
-  const providers = link.providers.some((record) => record.provider === 'tiktok-page')
-    ? link.providers.map((record) => (record.provider === 'tiktok-page' ? pageRecord : record))
+  const providers = link.providers.some((record) => record.provider === reader.name)
+    ? link.providers.map((record) => (record.provider === reader.name ? pageRecord : record))
     : [...link.providers, pageRecord];
   await cacheSourceProcessingWork(source.id, leaseId, {
     deferredLinkRead: {

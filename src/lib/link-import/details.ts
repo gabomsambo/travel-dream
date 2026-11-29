@@ -9,6 +9,7 @@ import type {
 import { urlDerivedDetailsProvider } from './providers/url-derived';
 import { tiktokOEmbedProvider } from './providers/tiktok-oembed';
 import { tiktokPageProvider } from './providers/tiktok-page';
+import { instagramPreviewProvider } from './providers/instagram-preview';
 
 export interface LinkDetailsProvider {
   name: string;
@@ -25,7 +26,12 @@ export interface EnrichedLinkDetails {
   transient?: { imageRefs?: TikTokImageRef[] };
 }
 
-const DEFAULT_PROVIDERS: LinkDetailsProvider[] = [urlDerivedDetailsProvider, tiktokOEmbedProvider, tiktokPageProvider];
+const DEFAULT_PROVIDERS: LinkDetailsProvider[] = [
+  urlDerivedDetailsProvider,
+  tiktokOEmbedProvider,
+  tiktokPageProvider,
+  instagramPreviewProvider,
+];
 
 /**
  * The fields that make a provider result a result rather than bare details.
@@ -68,7 +74,7 @@ export async function enrichLinkDetails(
   context?: LinkProviderContext,
 ): Promise<EnrichedLinkDetails> {
   const records: LinkProviderRecord[] = [];
-  let transient: { imageRefs?: TikTokImageRef[] } | undefined;
+  let transient: EnrichedLinkDetails['transient'];
 
   for (const provider of providers) {
     if (!provider.supports(link)) continue;
@@ -77,7 +83,9 @@ export async function enrichLinkDetails(
       const output = await provider.getDetails(link, context);
       const details = asDetails(output);
       const providerResult = isLinkProviderResult(output) ? output : undefined;
-      if (providerResult?.transient?.imageRefs) transient = providerResult.transient;
+      if (providerResult?.transient?.imageRefs) {
+        transient = providerResult.transient;
+      }
       records.push({
         provider: provider.name,
         status: details && Object.keys(details).length > 0 ? 'ok' : 'empty',

@@ -4,14 +4,15 @@ import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import { sourcesCurrentSchema } from '@/db/schema/sources-current';
 import { sourcesToPlaces } from '@/db/schema';
 import { forUser, type TenantDb } from '@/lib/tenant-db';
-import { parseSocialLink } from '@/lib/link-import/url';
-import { resolveTikTokShortLink } from '@/lib/link-import/resolve-short-link';
+import { isShortLinkKind, parseSocialLink } from '@/lib/link-import/url';
+import { resolveSocialShortLink } from '@/lib/link-import/resolve-short-link';
 import { enrichLinkDetails } from '@/lib/link-import/details';
 import { extractionContext } from '@/lib/link-import/extraction-context';
 import { dispatchProcessors } from '@/lib/mass-upload/dispatch';
 import type {
   CanonicalSocialLink,
   LinkDetails,
+  LinkProviderContext,
   LinkProviderRecord,
   LinkResolution,
   LinkSourceMeta,
@@ -107,6 +108,14 @@ function fillLinkDetails(prior: LinkDetails | undefined, next: LinkDetails): Lin
   return merged;
 }
 
+function enrichmentContext(
+  userId: string,
+  link: CanonicalSocialLink,
+): LinkProviderContext {
+  if (link.platform !== 'instagram') return { userId };
+  return { userId, waitForSlot: true };
+}
+
 function providerHasDetails(record: LinkProviderRecord): boolean {
   return record.status === 'ok' && Boolean(record.details && Object.keys(record.details).length > 0);
 }
@@ -182,7 +191,7 @@ function buildLinkMeta(
     link.needsResolution &&
     prior != null &&
     prior.needsResolution === false &&
-    prior.kind !== 'tiktok-short';
+    !isShortLinkKind(prior.kind);
 
   const canonicalUrl = preserveResolvedIdentity ? prior.canonicalUrl : link.canonicalUrl;
   const kind = preserveResolvedIdentity ? prior.kind : link.kind;
@@ -277,7 +286,11 @@ async function refreshExistingLink(
   resolution: LinkResolution,
   caption: string | undefined,
 ): Promise<{ source: SourceRow; requeued: boolean }> {
-  const enrichment = await enrichLinkDetails(link, undefined, { userId: tdb.userId });
+  const enrichment = await enrichLinkDetails(
+    link,
+    undefined,
+    enrichmentContext(tdb.userId, link),
+  );
   const details = enrichment.details;
   const priorMeta = (existing.meta ?? {}) as SourceMeta;
   const priorLink = priorMeta.link;
@@ -306,7 +319,7 @@ async function refreshExistingLink(
     link.needsResolution &&
     priorLink != null &&
     priorLink.needsResolution === false &&
-    priorLink.kind !== 'tiktok-short';
+    !isShortLinkKind(priorLink.kind);
   let nextMeta: SourceMeta = {
     ...priorMeta,
     url: preserveResolvedIdentity ? priorLink.canonicalUrl : link.canonicalUrl,
@@ -390,7 +403,7 @@ export async function saveSocialLink(
     ? { status: 'unresolved', error: 'not-canonical' }
     : { status: 'not-needed' };
   if (link.needsResolution) {
-    const resolved = await resolveTikTokShortLink(link);
+    const resolved = await resolveSocialShortLink(link, { userId });
     link = resolved.link;
     resolution = resolved.resolution;
   }
@@ -400,12 +413,18 @@ export async function saveSocialLink(
   const urls = candidateUris(parsedLink.link, link);
   const existing = await findExistingLink(tdb, urls, link.postId);
   if (existing) {
-    const refreshed = await refreshExistingLink(tdb, existing, parsedLink.link, link, resolution, caption);
+    const refreshed = await refreshExistingLink(
+      tdb, existing, parsedLink.link, link, resolution, caption,
+    );
     if (refreshed.requeued) scheduleProcessing();
     return { ok: true, source: refreshed.source, duplicate: true };
   }
 
-  const enrichment = await enrichLinkDetails(link, undefined, { userId });
+  const enrichment = await enrichLinkDetails(
+    link,
+    undefined,
+    enrichmentContext(userId, link),
+  );
   const details = enrichment.details;
   const effectiveCaption = caption || details.caption;
   const metaLink = buildLinkMeta(
@@ -452,7 +471,9 @@ export async function saveSocialLink(
   });
 
   if (saved.duplicate) {
-    const refreshed = await refreshExistingLink(tdb, saved.source, parsedLink.link, link, resolution, caption);
+    const refreshed = await refreshExistingLink(
+      tdb, saved.source, parsedLink.link, link, resolution, caption,
+    );
     if (refreshed.requeued) scheduleProcessing();
     return { ok: true, source: refreshed.source, duplicate: true };
   }

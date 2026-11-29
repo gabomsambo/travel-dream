@@ -16,34 +16,80 @@ function LoginForm() {
     ? `/signup?${new URLSearchParams({ callbackUrl }).toString()}`
     : '/signup'
   const [error, setError] = useState("")
+  const [message, setMessage] = useState("")
+  const [emailToResend, setEmailToResend] = useState("")
   const [loading, setLoading] = useState(false)
+  const authError = searchParams.get('error')
+    ? "We couldn't complete the sign-in. Please try again or use your email and password."
+    : ""
 
   const handleCredentialsSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setLoading(true)
     setError("")
+    setMessage("")
 
     const formData = new FormData(e.currentTarget)
     const email = formData.get("email") as string
     const password = formData.get("password") as string
+    setEmailToResend(email)
 
-    const result = await signIn("credentials", {
-      email,
-      password,
-      redirect: false,
-    })
+    try {
+      const result = await signIn("credentials", {
+        email,
+        password,
+        redirect: false,
+      })
 
-    if (result?.error) {
-      setError("Invalid email or password")
+      if (result?.error) {
+        setError("Invalid email or password")
+        setLoading(false)
+      } else {
+        router.push(callbackUrl)
+      }
+    } catch {
+      setError("Something went wrong. Please try again.")
       setLoading(false)
-    } else {
-      router.push(callbackUrl)
+    }
+  }
+
+  const handleResendVerification = async () => {
+    setLoading(true)
+    setError("")
+    try {
+      const response = await fetch('/api/auth/resend-verification', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: emailToResend }),
+      })
+      const data = await response.json()
+      if (!response.ok) {
+        setError(data.error || 'Please try again later.')
+      } else {
+        setMessage(data.message)
+      }
+    } catch {
+      setError('Something went wrong. Please try again.')
+    } finally {
+      setLoading(false)
     }
   }
 
   const handleGoogleSignIn = async () => {
     setLoading(true)
-    await signIn("google", { callbackUrl })
+    setError("")
+    try {
+      const result = await signIn("google", { callbackUrl, redirect: false })
+      if (!result?.url) {
+        setError("Something went wrong. Please try again.")
+        setLoading(false)
+        return
+      }
+      window.location.href = result.url
+    } catch {
+      setError("Something went wrong. Please try again.")
+      setLoading(false)
+    }
   }
 
   return (
@@ -61,9 +107,20 @@ function LoginForm() {
         <p className="text-landing-secondary/80 text-sm mt-2">Log in to continue your adventure.</p>
       </div>
 
-      {error && (
+      {(error || authError) && (
         <div className="mb-4 p-3 bg-red-100 border border-red-200 text-red-700 rounded-xl text-sm">
-          {error}
+          {error || authError}
+        </div>
+      )}
+
+      {searchParams.get('verified') === '1' && (
+        <div className="mb-4 p-3 bg-green-100 border border-green-200 text-green-800 rounded-xl text-sm">
+          Email verified. You can now log in with your password.
+        </div>
+      )}
+      {message && (
+        <div className="mb-4 p-3 bg-green-100 border border-green-200 text-green-800 rounded-xl text-sm">
+          {message}
         </div>
       )}
 
@@ -97,6 +154,18 @@ function LoginForm() {
           {loading ? "Signing in..." : "Log In"}
         </Button>
       </form>
+
+      {emailToResend && (
+        <Button
+          type="button"
+          onClick={handleResendVerification}
+          disabled={loading}
+          variant="outline"
+          className="w-full mt-3 rounded-xl h-11 font-semibold bg-white/50 border border-white/60 hover:bg-white/80 text-landing-secondary disabled:opacity-50"
+        >
+          Resend verification email
+        </Button>
+      )}
 
       <div className="relative my-6">
         <div className="absolute inset-0 flex items-center">

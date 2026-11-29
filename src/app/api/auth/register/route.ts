@@ -1,74 +1,76 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import bcrypt from 'bcryptjs';
-import { eq } from 'drizzle-orm';
-// TODO(tenant-db): migrate to `forUser(user.id)` from '@/lib/tenant-db'.
-// Not migrated in the change that introduced the accessor: runs before the
-// user exists, so there is no id to scope to. This one is permanent, not a
-// migration backlog item.
-// See AGENTS.md § Multi-Tenancy for the rule this exemption suspends.
-// eslint-disable-next-line no-restricted-imports -- unmigrated; see the TODO above
-import { db } from '@/db';
-import { users } from '@/db/schema';
+import { isVerificationEmailConfigured } from '@/lib/auth-email';
+import { isBotRequest } from '@/lib/botid-guard';
+import { readJsonBody } from '@/lib/auth-request-body';
+import { waitForResponseFloor } from '@/lib/auth-timing';
+import { deliverVerificationEmail, registerCredentialsAccount } from '@/lib/email-verification';
+
+// Registration runs before the user exists, so it cannot use `forUser`; the
+// account writes live in src/lib/email-verification.ts.
 
 const RegisterSchema = z.object({
-  name: z.string().min(1, 'Name is required'),
-  email: z.string().email('Invalid email address'),
-  password: z.string().min(8, 'Password must be at least 8 characters'),
+  name: z.string().trim().min(1).max(100),
+  email: z.string().trim().email().max(254),
+  password: z.string().min(8).max(128),
 });
 
+const GENERIC_RESPONSE = {
+  message: 'If an account can be registered with this email, a verification link will be sent shortly.',
+};
+
 export async function POST(request: NextRequest) {
-  try {
-    const body = await request.json();
-    const validated = RegisterSchema.parse(body);
+  if (await isBotRequest()) {
+    return NextResponse.json({ error: 'Access denied' }, { status: 403 });
+  }
 
-    const [existingUser] = await db
-      .select()
-      .from(users)
-      .where(eq(users.email, validated.email))
-      .limit(1);
+  const read = await readJsonBody(request);
+  if (!read.ok) return read.response;
 
-    if (existingUser) {
-      return NextResponse.json(
-        { error: 'An account with this email already exists' },
-        { status: 400 }
-      );
-    }
-
-    const hashedPassword = await bcrypt.hash(validated.password, 10);
-
-    const [newUser] = await db
-      .insert(users)
-      .values({
-        name: validated.name,
-        email: validated.email,
-        hashedPassword,
-      })
-      .returning();
-
+  const parsed = RegisterSchema.safeParse(read.body);
+  if (!parsed.success) {
     return NextResponse.json(
-      {
-        success: true,
-        user: {
-          id: newUser.id,
-          name: newUser.name,
-          email: newUser.email,
-        },
-      },
-      { status: 201 }
-    );
-  } catch (error) {
-    if (error instanceof z.ZodError) {
-      return NextResponse.json(
-        { error: 'Validation failed', details: error.errors },
-        { status: 400 }
-      );
-    }
-
-    console.error('Registration error:', error);
-    return NextResponse.json(
-      { error: 'Failed to create account' },
-      { status: 500 }
+      { error: 'Please enter a valid name, email, and password of at least 8 characters.' },
+      { status: 400 },
     );
   }
+
+  // Refuse before touching the database: an account created now could never be confirmed.
+  if (!isVerificationEmailConfigured()) {
+    console.error('[Auth] Sign-up refused: verification email is not configured');
+    return NextResponse.json(
+      { error: 'Sign-up is temporarily unavailable. Please try again later.' },
+      { status: 503 },
+    );
+  }
+
+  const startedAt = Date.now();
+  try {
+    // Hash for every outcome so a duplicate costs the same work as a new account.
+    const passwordHash = await bcrypt.hash(parsed.data.password, 10);
+    const mail = await registerCredentialsAccount({
+      name: parsed.data.name,
+      email: parsed.data.email,
+      passwordHash,
+    });
+    if (mail) {
+      const origin = new URL(request.url).origin;
+      after(() => deliverVerificationEmail(mail, origin).catch((error: unknown) => {
+        // The account exists; the person can request another link from the login page.
+        console.error('[Auth] Verification email could not be delivered:', error);
+      }));
+    }
+  } catch (error) {
+    console.error('[Auth] Registration request failed:', error);
+    await waitForResponseFloor(startedAt);
+    return NextResponse.json(
+      { error: 'We could not create your account right now. Please try again.' },
+      { status: 500 },
+    );
+  }
+
+  // New, duplicate and pending addresses all get the same answer at the same pace.
+  await waitForResponseFloor(startedAt);
+  return NextResponse.json(GENERIC_RESPONSE, { status: 202 });
 }

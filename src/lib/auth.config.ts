@@ -21,7 +21,11 @@ import type { NextAuthConfig } from 'next-auth';
  * /login.
  */
 export const authConfig = {
-  session: { strategy: 'jwt' },
+  session: {
+    strategy: 'jwt',
+    maxAge: 7 * 24 * 60 * 60,
+    updateAge: 24 * 60 * 60,
+  },
   pages: {
     signIn: '/login',
     signOut: '/',
@@ -31,7 +35,6 @@ export const authConfig = {
     Google({
       clientId: process.env.AUTH_GOOGLE_ID!,
       clientSecret: process.env.AUTH_GOOGLE_SECRET!,
-      allowDangerousEmailAccountLinking: true,
     }),
   ],
   callbacks: {

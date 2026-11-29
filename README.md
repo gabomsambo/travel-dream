@@ -11,11 +11,14 @@ npm install
 
 ### 2. Set Up Environment
 ```bash
-node setup-env.js
+cp .env.example .env.local
 ```
+Then fill in `.env.local`. Sign-up and sign-in need Upstash Redis credentials;
+without them auth requests are refused with 429. See `.env.example` for the
+full list and the rate-limit rules.
 
 ### 3. Configure Turso Database
-Follow the instructions printed by the setup script:
+Create a Turso database and copy its URL and token into `.env.local`:
 1. Install Turso CLI: `curl -sSfL https://get.tur.so/install.sh | bash`
 2. Login: `turso auth login`
 3. Create database: `turso db create travel-dreams`

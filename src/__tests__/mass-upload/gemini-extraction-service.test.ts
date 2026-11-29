@@ -18,6 +18,7 @@ jest.mock('@google/generative-ai', () => {
     })),
   };
 });
+jest.mock('@/lib/spend-guard', () => ({ reserveSpend: jest.fn().mockResolvedValue(undefined) }));
 
 // Mock PLACE_KINDS used by normalizePlaces
 jest.mock('@/types/database', () => ({
@@ -75,13 +76,24 @@ describe('GeminiExtractionService', () => {
     jest.useRealTimers();
   });
 
-  it('normalizes invalid kind to landmark', async () => {
+  it('rejects an invalid place kind', async () => {
     mockGenerateContent.mockResolvedValue(
       createGeminiResponse([{ ...validPlace, kind: 'invalid_kind' }])
     );
 
-    const result = await service.extractFromImage(pngBuffer, 'test.png');
-    expect(result.places[0].kind).toBe('landmark');
+    await expect(service.extractFromImage(pngBuffer, 'test.png', 'user-a')).rejects.toThrow();
+  });
+
+  it('rejects Gemini output above the place and field caps', async () => {
+    mockGenerateContent.mockResolvedValue(
+      createGeminiResponse(Array.from({ length: 26 }, (_, i) => ({ ...validPlace, name: `Place ${i}` }))),
+    );
+    await expect(service.extractFromImage(pngBuffer, 'test.png', 'user-a')).rejects.toThrow();
+
+    mockGenerateContent.mockResolvedValue(
+      createGeminiResponse([{ ...validPlace, description: 'x'.repeat(1201) }]),
+    );
+    await expect(service.extractFromText('caption', 'tiktok', 'user-a')).rejects.toThrow();
   });
 
   it('extracts only explicit place names from saved text context', async () => {

@@ -1,12 +1,46 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { z } from 'zod';
 import { PLACE_KINDS } from '@/types/database';
 import type { GeminiExtractedPlace, GeminiExtractionResult, ImageContext } from '@/types/extraction-pipeline';
+import { reserveSpend } from '@/lib/spend-guard';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const DEFAULT_MODEL = 'gemini-2.5-flash';
 const MAX_RETRIES = 3;
 const RETRYABLE_STATUSES = [429, 500, 503];
+const MAX_EXTRACTED_PLACES = 25;
+const boundedText = (max: number) => z.string().max(max).nullable().default(null);
+const boundedList = z.array(z.string().max(120)).max(20).nullable().default(null);
+const ExtractedPlaceSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  kind: z.enum(PLACE_KINDS),
+  city: boundedText(120),
+  country: boundedText(120),
+  admin: boundedText(120),
+  description: boundedText(1200),
+  tags: boundedList,
+  vibes: boundedList,
+  confidence: z.number().finite(),
+  price_level: boundedText(12),
+  best_time: boundedText(120),
+  activities: boundedList,
+  cuisine: boundedList,
+  amenities: boundedList,
+  practicalInfo: boundedText(500),
+  recommendedBy: boundedText(160),
+});
+const ExtractionResponseSchema = z.object({
+  places: z.array(ExtractedPlaceSchema).max(MAX_EXTRACTED_PLACES),
+  imageContext: z.object({
+    platform: z.string().max(80),
+    contentType: z.string().max(80),
+    language: z.string().max(20),
+    hasMap: z.boolean(),
+    hasPhoto: z.boolean(),
+    textDensity: z.enum(['low', 'medium', 'high']),
+  }).nullable().optional(),
+});
 
 // ─── Prompt (verbatim from scripts/test-extraction-pipeline.ts) ──────────────
 
@@ -135,7 +169,8 @@ export class GeminiExtractionService {
 
   async extractFromImage(
     imageBuffer: Buffer,
-    fileName: string = 'unknown'
+    fileName: string = 'unknown',
+    userId = 'system:gemini-extraction',
   ): Promise<GeminiExtractionResult> {
     const startTime = Date.now();
     const mimeType = this.detectMimeType(imageBuffer);
@@ -148,6 +183,7 @@ export class GeminiExtractionService {
     let lastError: Error | null = null;
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
       try {
+        await reserveSpend('gemini-vision', userId);
         const result = await this.model.generateContent({
           contents: [{ role: 'user', parts: [{ text: GEMINI_PROMPT }, imagePart] }],
           generationConfig: {
@@ -160,9 +196,9 @@ export class GeminiExtractionService {
         let rawText = result.response.text().trim();
         rawText = this.stripMarkdownFences(rawText);
 
-        const parsed = JSON.parse(rawText);
+        const parsed = ExtractionResponseSchema.parse(JSON.parse(rawText));
         const places = this.normalizePlaces(Array.isArray(parsed.places) ? parsed.places : []);
-        const imageContext: ImageContext | null = parsed.imageContext || null;
+        const imageContext: ImageContext | null = parsed.imageContext ?? null;
 
         return {
           places,
@@ -189,7 +225,7 @@ export class GeminiExtractionService {
   }
 
   /** Extract places from supplied text without opening the social landing page. */
-  async extractFromText(text: string, platform = 'social link'): Promise<GeminiExtractionResult> {
+  async extractFromText(text: string, platform = 'social link', userId = 'system:gemini-extraction'): Promise<GeminiExtractionResult> {
     const startTime = Date.now();
     const prompt = `You are extracting travel places from text the user saved from a ${platform}.\n\n` +
       'Identify only specific places that are explicitly named in the text. The URL, creator handle, and platform by themselves are not place evidence. ' +
@@ -201,6 +237,7 @@ export class GeminiExtractionService {
     let lastError: Error | null = null;
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
       try {
+        await reserveSpend('gemini-text', userId);
         const result = await this.model.generateContent({
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
           generationConfig: {
@@ -210,10 +247,10 @@ export class GeminiExtractionService {
           },
         });
         const rawText = this.stripMarkdownFences(result.response.text().trim());
-        const parsed = JSON.parse(rawText);
+        const parsed = ExtractionResponseSchema.parse(JSON.parse(rawText));
         return {
           places: this.normalizePlaces(Array.isArray(parsed.places) ? parsed.places : []),
-          imageContext: parsed.imageContext || null,
+          imageContext: parsed.imageContext ?? null,
           rawResponse: rawText,
           extractionTimeMs: Date.now() - startTime,
         };

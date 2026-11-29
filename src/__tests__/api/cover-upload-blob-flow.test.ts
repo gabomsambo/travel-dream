@@ -35,6 +35,10 @@ jest.mock('@/lib/auth-helpers', () => ({
   requireAuthForApi: jest.fn(),
   isAuthError: jest.fn(() => false),
 }));
+jest.mock('@/lib/spend-guard', () => ({
+  reserveSpend: jest.fn().mockResolvedValue(undefined),
+  SpendLimitError: class SpendLimitError extends Error { code = 'limit'; },
+}));
 
 jest.mock('@/lib/db-queries', () => ({
   getCollectionById: jest.fn(),
@@ -56,6 +60,7 @@ import { requireAuthForApi } from '@/lib/auth-helpers';
 import { getCollectionById } from '@/lib/db-queries';
 import { updateCollection } from '@/lib/db-mutations';
 import { del } from '@vercel/blob';
+import { reserveSpend } from '@/lib/spend-guard';
 
 const mockRequireAuth = requireAuthForApi as jest.Mock;
 const mockGetCollection = getCollectionById as jest.Mock;
@@ -197,6 +202,7 @@ describe('collection cover upload lands on Vercel Blob, never on local disk', ()
     expect(tokenRes.status).toBe(200);
     expect(tokenBody.type).toBe('blob.generate-client-token');
     expect(typeof tokenBody.clientToken).toBe('string');
+    expect(reserveSpend).toHaveBeenCalledWith('blob-bytes', USER.id, 10 * 1024 * 1024);
 
     // 3. Browser PUTs straight to the blob store (no bytes through our server).
     const blobUrl = putToBlobStore(pathname, file);

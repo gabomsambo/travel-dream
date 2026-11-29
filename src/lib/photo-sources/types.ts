@@ -24,6 +24,7 @@ export interface PhotoSearchInput {
   placeId: string;
   page?: number;
   googlePlaceId?: string;
+  userId?: string;
 }
 
 export interface PhotoSearchResult {

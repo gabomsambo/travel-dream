@@ -17,6 +17,7 @@ import {
 } from '@/lib/db-mutations';
 import { getQueueDepth } from '@/lib/db-queries';
 import { getGeminiExtractionService } from './gemini-extraction-service';
+import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
 import { getGooglePlacesEnrichmentService, GooglePlacesUnavailableError } from './google-places-enrichment';
 import { QUEUE_CONFIG } from './queue-config';
 import { extractionContext } from '@/lib/link-import/extraction-context';
@@ -324,6 +325,9 @@ async function processOne(
 /** Returns the interruption this error represents, or null if it is a real failure. */
 function asInterruption(error: unknown, signal: AbortSignal): ProcessingInterrupted | null {
   if (error instanceof ProcessingInterrupted) return error;
+  if (error instanceof SpendLimitError) {
+    return new ProcessingInterrupted(error.message, 'upstream');
+  }
   if (signal.aborted) {
     const reason = signal.reason;
     return reason instanceof ProcessingInterrupted
@@ -438,7 +442,7 @@ async function runPipeline(
     if (!extraction) {
       signal.throwIfAborted();
       const text = await linkTextForExtraction(source, meta, leaseId, signal);
-      const pending = getGeminiExtractionService().extractFromText(text, meta.platform ?? 'social link');
+      const pending = getGeminiExtractionService().extractFromText(text, meta.platform ?? 'social link', source.userId);
       // Keep the same paid-work salvage and lease cache used by screenshot OCR.
       inFlight.extraction = { promise: pending };
       extraction = await withAbort(pending, signal);
@@ -453,7 +457,7 @@ async function runPipeline(
     if (!extraction) {
       signal.throwIfAborted();
       const fileName = meta.uploadInfo?.originalName || source.id;
-      const pending = getGeminiExtractionService().extractFromImage(buffer, fileName);
+      const pending = getGeminiExtractionService().extractFromImage(buffer, fileName, source.userId);
       // Published while the call is outstanding: if the watchdog fires now, the
       // caller gets a short grace to keep what Gemini was already paid for.
       inFlight.extraction = { promise: pending, thumbnailUrl };
@@ -474,6 +478,7 @@ async function runPipeline(
   signal.throwIfAborted();
   const enrichedPlaces = await getGooglePlacesEnrichmentService().enrichPlaces(
     extraction?.places ?? [],
+    source.userId,
     signal
   );
 
@@ -683,6 +688,7 @@ async function generateThumbnail(
       .toBuffer();
     const thumbKey = `thumbnails/${source.userId}/${source.id}_thumb.jpg`;
     const privateImport = Boolean(source.meta?.tiktokPhotoImport);
+    await reserveSpend('blob-bytes', source.userId, thumbnailBuffer.byteLength);
     const thumbBlob = privateImport
       ? await putTikTokPrivateBlob(thumbKey, thumbnailBuffer, 'image/jpeg', { overwrite: true })
       : await put(thumbKey, thumbnailBuffer, {

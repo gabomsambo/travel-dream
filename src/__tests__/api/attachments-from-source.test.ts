@@ -69,6 +69,12 @@ describe('POST /api/places/[id]/attachments/from-source', () => {
     expect(rows[0].is_primary).toBe(1);
   });
 
+  it('rejects a malformed Google photo name before persisting it', async () => {
+    const res = await post(FIXTURE.alicePlace, googleBody('places/a?fields=*/photos/1'));
+    expect(res.status).toBe(400);
+    expect(await photos(FIXTURE.alicePlace)).toHaveLength(0);
+  });
+
   it('replaces the cover when primary is always', async () => {
     await post(FIXTURE.alicePlace, googleBody('places/a/photos/1'));
     const res = await post(FIXTURE.alicePlace, { ...googleBody('places/a/photos/2'), primary: 'always' });

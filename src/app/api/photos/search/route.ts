@@ -5,6 +5,7 @@ import { places } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { forUser } from '@/lib/tenant-db';
 import { getAdapter, ConfigError, RateLimitError } from '@/lib/photo-sources';
+import { SpendLimitError } from '@/lib/spend-guard';
 
 export const runtime = 'nodejs';
 
@@ -55,12 +56,16 @@ export async function GET(request: NextRequest) {
       placeId: parsed.placeId,
       page: parsed.page,
       googlePlaceId,
+      userId: user.id,
     });
 
     return NextResponse.json(result);
   } catch (error) {
     if (isAuthError(error)) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+    if (error instanceof SpendLimitError) {
+      return NextResponse.json({ error: error.message }, { status: error.code === 'limit' ? 429 : 503 });
     }
     if (error instanceof z.ZodError) {
       return NextResponse.json(

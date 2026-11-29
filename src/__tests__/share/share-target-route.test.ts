@@ -51,6 +51,12 @@ function route() {
   };
 }
 
+function routeForPath(path: string) {
+  return path === '/share-target/app'
+    ? require('@/app/(app)/share-target/app/route') as { GET: (request: Request) => Promise<Response> }
+    : route()
+}
+
 function makeRequest(url: string, options: { method?: string; headers?: Record<string, string>; body?: string } = {}) {
   return new (global as unknown as { Request: new (u: string, o: unknown) => Request }).Request(url, options);
 }
@@ -66,16 +72,17 @@ async function open(
   secFetchSite: string | null = 'none',
   secFetchMode?: string,
   referer?: string,
+  path = '/share-target',
 ) {
-  const url = `https://tabi.test/share-target?${new URLSearchParams(query).toString()}`;
+  const url = `https://tabi.test${path}?${new URLSearchParams(query).toString()}`;
   const headers: Record<string, string> = secFetchSite === null ? {} : { 'sec-fetch-site': secFetchSite };
   if (secFetchMode) headers['sec-fetch-mode'] = secFetchMode;
   if (referer) headers.referer = referer;
-  return answer(await route().GET(makeRequest(url, { headers })));
+  return answer(await routeForPath(path).GET(makeRequest(url, { headers })));
 }
 
-async function openInstalled(query: Record<string, string>, site = 'same-origin', mode = 'navigate') {
-  return open({ ...query, src: 'pwa' }, site, mode);
+async function openInstalled(query: Record<string, string>, site: string | null = 'same-origin', mode = 'navigate') {
+  return open(query, site, mode, undefined, '/share-target/app');
 }
 
 /** The confirm page's "Save to Inbox" button: a same-origin form POST. */
@@ -120,6 +127,22 @@ describe('GET /share-target', () => {
     expect(await readCell('SELECT uri FROM sources WHERE id = ?', [sourceId])).toBe(POST_URL);
   });
 
+  it('registers a path marker and accepts Chrome-shaped GET shares without a query marker', async () => {
+    const { default: manifest } = require('@/app/manifest') as { default: () => { share_target?: { action?: string } } };
+    expect(manifest().share_target?.action).toBe('/share-target/app');
+
+    const res = await openInstalled({ title: 'Saved post', text: POST_URL, url: '' });
+    expect(res.location?.pathname).toBe('/inbox');
+    expect(res.location?.searchParams.get('shared')).toBe('saved');
+    expect(await aliceLinkCount()).toBe(1);
+  });
+
+  it('keeps the plain share path on the confirmation page for old installs', async () => {
+    const res = await open({ text: POST_URL }, 'same-origin', 'navigate');
+    expect(res.location?.pathname).toBe('/share-target/confirm');
+    expect(await aliceLinkCount()).toBe(0);
+  });
+
   it('reads `url` when the browser fills it', async () => {
     const res = await openInstalled({ url: POST_URL });
     expect(res.location?.searchParams.get('shared')).toBe('saved');
@@ -145,12 +168,12 @@ describe('GET /share-target', () => {
     expect(res.status).toBe(303);
     expect(res.location?.pathname).toBe('/login');
     expect(res.location?.searchParams.get('callbackUrl')).toBe(
-      `/share-target?${new URLSearchParams({ text: `see ${POST_URL}`, src: 'pwa' }).toString()}`,
+      `/share-target/app?${new URLSearchParams({ text: `see ${POST_URL}` }).toString()}`,
     );
     expect(await aliceLinkCount()).toBe(before);
   });
 
-  it('saves on the return from login when the installed-app marker is present', async () => {
+  it('saves on the return from login when the installed-app path marker is present', async () => {
     (getCurrentUser as jest.Mock).mockResolvedValueOnce(null);
     const signedOut = await openInstalled({ text: `see ${POST_URL}` });
     expect(signedOut.location?.pathname).toBe('/login');
@@ -158,10 +181,11 @@ describe('GET /share-target', () => {
     (getCurrentUser as jest.Mock).mockResolvedValue(ALICE);
     const before = await aliceLinkCount();
     const res = await open(
-      { src: 'pwa', text: `see ${POST_URL}` },
+      { text: `see ${POST_URL}` },
       'same-origin',
       'navigate',
       `https://tabi.test${signedOut.location?.pathname}${signedOut.location?.search ?? ''}`,
+      '/share-target/app',
     );
     expect(res.status).toBe(303);
     expect(res.location?.pathname).toBe('/inbox');
@@ -183,7 +207,7 @@ describe('GET /share-target', () => {
     expect(await aliceLinkCount()).toBe(before);
   });
 
-  it('requires the installed-app marker even on a browser-started navigation', async () => {
+  it('keeps the legacy route on confirmation even on a browser-started navigation', async () => {
     const res = await open({ url: POST_URL }, 'none');
     expect(res.location?.pathname).toBe('/share-target/confirm');
     expect(await aliceLinkCount()).toBe(0);
@@ -194,7 +218,7 @@ describe('GET /share-target', () => {
     ['a page of this site', 'same-origin'],
   ] as const)('saves a marked installed-app request from %s', async (_label, site) => {
     const before = await aliceLinkCount();
-    const res = await open({ src: 'pwa', text: POST_URL }, site, 'navigate');
+    const res = await openInstalled({ text: POST_URL }, site, 'navigate');
     expect(res.status).toBe(303);
     expect(res.location?.pathname).toBe('/inbox');
     expect(res.location?.searchParams.get('shared')).toBe('saved');
@@ -207,7 +231,7 @@ describe('GET /share-target', () => {
     ['a browser that sends no fetch metadata', null],
   ] as const)('asks for a tap for a marked installed-app request from %s', async (_label, site) => {
     const before = await aliceLinkCount();
-    const res = await open({ src: 'pwa', text: POST_URL }, site, 'navigate');
+    const res = await openInstalled({ text: POST_URL }, site, 'navigate');
     expect(res.status).toBe(303);
     expect(res.location?.pathname).toBe('/share-target/confirm');
     expect(res.location?.searchParams.get('url')).toBe(POST_URL);

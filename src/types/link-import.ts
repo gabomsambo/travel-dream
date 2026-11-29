@@ -117,6 +117,7 @@ export interface LinkSourceMeta {
   tiktokPhotoImport?: {
     status: 'importing' | 'imported' | 'failed';
     requestedAt?: string;
+    sessionId?: string;
     sourceIds?: string[];
     count?: number;
   };

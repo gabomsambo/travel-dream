@@ -302,7 +302,47 @@ describe('processQueue', () => {
     expect(mockCache).toHaveBeenCalledWith(source.id, expect.any(String), {
       extraction: expect.any(Object),
     });
-    expect(mockEnrichPlaces).toHaveBeenCalledWith(expect.any(Array), expect.any(String), expect.any(AbortSignal));
+    expect(mockEnrichPlaces).toHaveBeenCalledWith(expect.any(Array), expect.any(String), expect.any(AbortSignal), {
+      allowNameOnly: true,
+    });
+  });
+
+  it('does not save a social-link area name that Google reports as a locality', async () => {
+    const source = createMockSource({
+      type: 'url',
+      uri: 'https://www.tiktok.com/@creator/video/7694185850497666335',
+      ocrText: 'Social link and caption: weekend in Alfama',
+      meta: { platform: 'tiktok', link: { kind: 'tiktok-video' } },
+    });
+    queueOf(source);
+    mockExtractFromText.mockResolvedValue({
+      ...createMockExtractionResult(),
+      places: [{
+        ...createMockExtractionResult().places[0],
+        name: 'Alfama',
+        kind: 'landmark',
+        city: null,
+        country: null,
+        admin: null,
+      }],
+    });
+    mockEnrichPlaces.mockImplementation(async (places: Array<Record<string, unknown>>) =>
+      places.map((place) => ({
+        ...place,
+        coords: null,
+        address: null,
+        googlePlaceId: 'ChIJ_alfama',
+        googleTypes: ['locality', 'political'],
+      })),
+    );
+
+    const result = await processQueue({ workerId: 'w_area_name' });
+
+    expect(result.completed).toBe(1);
+    expect(mockCreatePlaces).not.toHaveBeenCalled();
+    expect(mockCache).toHaveBeenLastCalledWith(source.id, expect.any(String), {
+      extraction: expect.objectContaining({ places: [] }),
+    });
   });
 
   it('defers throttled TikTok links without consuming interruption budget', async () => {
@@ -728,7 +768,7 @@ describe('processQueue', () => {
       placeName: 'Hyatt Vivid Grand Island resort hotel',
       placeAddress: 'Blvd. Kukulcan Km.16.5, Cancún, Q.R., Mexico',
       placeCategory: 'Accommodation',
-      placeCity: 'Cancún',
+      placeCity: 'Benito Juárez',
     };
     queueOf(source);
     (tiktokPageProvider.getDetails as jest.Mock).mockResolvedValue({ details });
@@ -738,7 +778,7 @@ describe('processQueue', () => {
     });
     mockExtractFromText.mockResolvedValue({ ...createMockExtractionResult(), places: [] });
     mockEnrichPlaces.mockImplementation(async (places: Array<Record<string, unknown>>) => places.map((place) => ({
-      ...place, coords: null, address: null, googlePlaceId: null,
+      ...place, coords: { lat: 21.0833, lon: -86.7833 }, city: 'Cancún', address: null, googlePlaceId: 'ChIJ_hyatt',
     })));
 
     const result = await processQueue({ workerId: 'w_tiktok_poi' });
@@ -750,13 +790,20 @@ describe('processQueue', () => {
         kind: 'hotel',
         city: 'Cancún',
         address: details.placeAddress,
+        coords: { lat: 21.0833, lon: -86.7833 },
       })],
       source.id,
       source.userId,
     );
+    expect(mockEnrichPlaces).toHaveBeenCalledWith(
+      [expect.objectContaining({ name: details.placeName, address: details.placeAddress, city: null })],
+      source.userId,
+      expect.any(AbortSignal),
+      { allowNameOnly: true },
+    );
   });
 
-  it('skips Google enrichment for a carousel slide whose post already linked its places', async () => {
+  it('matches a carousel slide to known places without Google enrichment or new places', async () => {
     const source = createMockSource({
       id: 'src_known_photo',
       type: 'screenshot',
@@ -779,7 +826,11 @@ describe('processQueue', () => {
 
     expect(mockExtractFromImage).toHaveBeenCalledTimes(1);
     expect(mockEnrichPlaces).not.toHaveBeenCalled();
-    expect(mockCreatePlaces).toHaveBeenCalledWith([], source.id, source.userId);
+    expect(mockCreatePlaces).toHaveBeenCalledWith(
+      [expect.objectContaining({ name: 'Test Restaurant', googlePlaceId: null })],
+      source.id,
+      source.userId,
+    );
     expect(result.completed).toBe(1);
   });
 

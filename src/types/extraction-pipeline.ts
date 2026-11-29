@@ -4,6 +4,8 @@ import { PlaceKind } from './database';
 export interface GeminiExtractedPlace {
   name: string;
   kind: PlaceKind;
+  /** Explicit provider address, present for deterministic social-link venue tags. */
+  address?: string | null;
   city: string | null;
   country: string | null;
   admin: string | null;
@@ -25,6 +27,9 @@ export interface PipelinePlace extends GeminiExtractedPlace {
   coords: { lat: number; lon: number } | null;
   address: string | null;
   googlePlaceId: string | null;
+  /** Google result types let social-link extraction discard broad geography. */
+  googleTypes?: string[];
+  googleNameOnly?: boolean;
 }
 
 // Metadata about the source image

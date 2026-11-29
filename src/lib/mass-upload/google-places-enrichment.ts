@@ -15,12 +15,18 @@ interface GoogleEnrichmentResult {
   city?: string;
   country?: string;
   admin?: string;
+  types?: string[];
 }
 
 interface AddressComponent {
   long_name: string;
   short_name: string;
   types: string[];
+}
+
+export interface EnrichOptions {
+  /** Look up a name with no location context so Google can classify it. */
+  allowNameOnly?: boolean;
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -54,8 +60,8 @@ export class GooglePlacesUnavailableError extends Error {
 // ─── Service Class ────────────────────────────────────────────────────────────
 
 /**
- * Keyed by name|city|country and holding the in-flight promise, so parallel
- * lanes asking for the same place share one lookup instead of racing.
+ * Keyed by name|city|country|address and holding the in-flight promise, so
+ * parallel lanes asking for the same place share one lookup instead of racing.
  */
 type LookupCache = Map<string, Promise<GoogleEnrichmentResult | null>>;
 
@@ -73,12 +79,17 @@ export class GooglePlacesEnrichmentService {
   // ── Public API ──────────────────────────────────────────────────────────────
 
   /**
-   * Enrich a screenshot's places. Runs `ENRICH_CONCURRENCY` lookups at a time and
+   * Enrich a source's places. Runs `ENRICH_CONCURRENCY` lookups at a time and
    * preserves input order. Throws `GooglePlacesUnavailableError` if Google itself
-   * is unavailable, so the caller can retry the screenshot instead of persisting
+   * is unavailable, so the caller can retry the source instead of persisting
    * half-enriched places.
    */
-  async enrichPlaces(places: GeminiExtractedPlace[], userId = 'system:places-enrichment', signal?: AbortSignal): Promise<PipelinePlace[]> {
+  async enrichPlaces(
+    places: GeminiExtractedPlace[],
+    userId = 'system:places-enrichment',
+    signal?: AbortSignal,
+    options: EnrichOptions = {}
+  ): Promise<PipelinePlace[]> {
     // Local to this call: the service is a module-level singleton and several
     // screenshots enrich concurrently, so shared cache state would let one
     // screenshot drop another's in-flight lookups and pay Google twice.
@@ -90,7 +101,7 @@ export class GooglePlacesEnrichmentService {
       while (cursor < places.length) {
         const index = cursor++;
         signal?.throwIfAborted();
-        enriched[index] = await this.enrichOne(places[index], cache, userId, signal);
+        enriched[index] = await this.enrichOne(places[index], cache, userId, signal, options);
       }
     };
 
@@ -107,23 +118,24 @@ export class GooglePlacesEnrichmentService {
     place: GeminiExtractedPlace,
     cache: LookupCache,
     userId: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options: EnrichOptions = {}
   ): Promise<PipelinePlace> {
     const base: PipelinePlace = {
       ...place,
       coords: null,
-      address: null,
+      address: place.address ?? null,
       googlePlaceId: null,
     };
 
     // Skip conditions — from test script + implementation plan
-    if (!place.name || (!place.city && !place.country)) {
+    if (!place.name || (!options.allowNameOnly && !place.city && !place.country && !place.address)) {
       return base;
     }
     if (place.confidence < 0.3) return base;
     if (place.kind === 'tip') return base;
 
-    const cacheKey = this.buildCacheKey(place.name, place.city, place.country);
+    const cacheKey = this.buildCacheKey(place.name, place.city, place.country, place.address);
     let lookup = cache.get(cacheKey);
     if (!lookup) {
       lookup = this.lookup(place, userId, signal);
@@ -137,7 +149,8 @@ export class GooglePlacesEnrichmentService {
 
     // A transient Google outage propagates: the screenshot is retried later
     // rather than stored as a place Google never actually confirmed.
-    return this.applyEnrichment(base, await lookup);
+    const nameOnly = Boolean(options.allowNameOnly) && !place.city && !place.country && !place.address;
+    return this.applyEnrichment(base, await lookup, nameOnly);
   }
 
   private async lookup(
@@ -145,9 +158,9 @@ export class GooglePlacesEnrichmentService {
     userId: string,
     signal?: AbortSignal
   ): Promise<GoogleEnrichmentResult | null> {
-    const queryKey = this.buildCacheKey(place.name, place.city, place.country);
+    const queryKey = this.buildCacheKey(place.name, place.city, place.country, place.address);
     const cached = await getOrLoadCachedJson<{ value: GoogleEnrichmentResult | null }>(
-      cacheKey('places-query', queryKey),
+      cacheKey('places-query:v2', queryKey),
       60 * 60 * 12,
       async () => {
         const sessionToken = randomUUID();
@@ -164,9 +177,9 @@ export class GooglePlacesEnrichmentService {
     userId: string,
     signal?: AbortSignal,
   ): Promise<string | null> {
-    const queryParts = [place.name];
-    if (place.city) queryParts.push(place.city);
-    if (place.country) queryParts.push(place.country);
+    const queryParts = place.address
+      ? [place.name, place.address]
+      : [place.name, place.city, place.country].filter((part): part is string => Boolean(part));
     const query = queryParts.join(', ');
 
     const url = new URL('https://maps.googleapis.com/maps/api/place/autocomplete/json');
@@ -197,7 +210,7 @@ export class GooglePlacesEnrichmentService {
     signal?: AbortSignal,
   ): Promise<GoogleEnrichmentResult | null> {
     const cached = await getOrLoadCachedJson<{ value: GoogleEnrichmentResult | null }>(
-      cacheKey('places-details', placeId),
+      cacheKey('places-details:v2', placeId),
       60 * 60 * 24 * 7,
       async () => ({ value: await this.fetchDetails(placeId, sessionToken, userId, signal) }),
     );
@@ -215,7 +228,7 @@ export class GooglePlacesEnrichmentService {
     url.searchParams.set('key', this.apiKey);
     url.searchParams.set(
       'fields',
-      'place_id,name,formatted_address,geometry,address_components,opening_hours'
+      'place_id,name,formatted_address,geometry,address_components,opening_hours,type'
     );
     url.searchParams.set('language', GOOGLE_PLACES_LANGUAGE);
     url.searchParams.set('sessiontoken', sessionToken);
@@ -226,6 +239,7 @@ export class GooglePlacesEnrichmentService {
         formatted_address?: string;
         geometry?: { location: { lat: number; lng: number } };
         address_components?: AddressComponent[];
+        types?: string[];
       };
     }>(url, 'details', 'places-details', userId, signal);
 
@@ -247,6 +261,7 @@ export class GooglePlacesEnrichmentService {
           : null
       ),
       address: r.formatted_address || '',
+      types: r.types ?? [],
       city: parsed?.city ?? undefined,
       country: parsed?.country ?? undefined,
       admin: parsed?.admin ?? undefined,
@@ -326,13 +341,27 @@ export class GooglePlacesEnrichmentService {
 
   private applyEnrichment(
     base: PipelinePlace,
-    result: GoogleEnrichmentResult | null
+    result: GoogleEnrichmentResult | null,
+    nameOnly = false
   ): PipelinePlace {
-    if (!result) return base;
+    if (!result) {
+      if (nameOnly) {
+        base.googleTypes = [];
+        base.googleNameOnly = true;
+      }
+      return base;
+    }
+
+    if (nameOnly) {
+      base.googleTypes = result.types ?? [];
+      base.googleNameOnly = true;
+      return base;
+    }
 
     base.coords = result.coords;
     base.address = result.address;
     base.googlePlaceId = result.googlePlaceId;
+    if (result.types && result.types.length > 0) base.googleTypes = result.types;
 
     // Backfill only — NEVER overwrite non-null Gemini values
     if (!base.city && result.city) base.city = result.city;
@@ -345,9 +374,10 @@ export class GooglePlacesEnrichmentService {
   private buildCacheKey(
     name: string,
     city: string | null,
-    country: string | null
+    country: string | null,
+    address?: string | null
   ): string {
-    return `${name}|${city || ''}|${country || ''}`.toLowerCase();
+    return `${name}|${city || ''}|${country || ''}|${address || ''}`.toLowerCase();
   }
 
   private sleep(ms: number): Promise<void> {

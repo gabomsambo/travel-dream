@@ -16,6 +16,7 @@ import {
   writePersistedJobs,
   type ActivityConnectionState,
   type ActivityJob,
+  type ActivityJobKind,
 } from '@/lib/activity-jobs'
 import { anythingLeftInUpload, type UploadLeftoverRows } from '@/lib/upload-sheet'
 import {
@@ -34,13 +35,13 @@ interface SessionRow {
   id: string
   status: string
   startedAt?: string
-  meta?: { uploadedFiles?: string[] } | null
+  meta?: { uploadedFiles?: string[]; activityKind?: ActivityJobKind } | null
 }
 
 interface ActivityJobsContextValue {
   jobs: ActivityJob[]
   connectionState: ActivityConnectionState
-  observeSession: (sessionId: string) => void
+  observeSession: (sessionId: string, kind?: ActivityJobKind) => void
   acknowledge: (sessionId: string) => void
 }
 
@@ -69,6 +70,30 @@ function completionToast(job: ActivityJob): void {
   const stalled = job.counts.stalled
   const failed = job.counts.failed
   const actionLabel = job.href === '/library' ? 'View library' : 'View results'
+  if (job.kind === 'tiktok-photo-import') {
+    if (stalled > 0) {
+      toastWithNavigate(
+        `Photo import finished · ${job.counts.completed} read · ${stalled} still trying.`,
+        job.href,
+        { type: 'warning', actionLabel },
+      )
+      return
+    }
+    if (failed > 0 && job.counts.completed === 0) {
+      toastWithNavigate(
+        `Photo import finished · ${failed} ${failed === 1 ? 'photo' : 'photos'} failed.`,
+        job.href,
+        { type: 'error', actionLabel },
+      )
+      return
+    }
+    toastWithNavigate(
+      `Photo import complete! ${job.counts.completed} of ${job.total} photos read.`,
+      job.href,
+      { actionLabel },
+    )
+    return
+  }
   if (stalled > 0) {
     toastWithNavigate(
 `Processing finished · ${job.counts.completed} processed · ${stalled} still trying.`,
@@ -118,6 +143,7 @@ export function ActivityProvider({ children, ownerUserId }: { children: ReactNod
   const [connectionState, setConnectionState] = useState<ActivityConnectionState>('idle')
   const jobsRef = useRef<ActivityJob[]>([])
   const sessionIdsRef = useRef<Set<string>>(new Set())
+  const sessionKindsRef = useRef<Map<string, ActivityJobKind>>(new Map())
   const etaRef = useRef<Map<string, EtaTiming>>(new Map())
   const announcedRef = useRef<Set<string>>(new Set())
   const pollGenerationRef = useRef<Map<string, number>>(new Map())
@@ -139,8 +165,9 @@ export function ActivityProvider({ children, ownerUserId }: { children: ReactNod
 
   const pollOneRef = useRef<(sessionId: string) => Promise<void>>(async () => {})
 
-  const observeSession = useCallback((sessionId: string) => {
+  const observeSession = useCallback((sessionId: string, kind: ActivityJobKind = 'mass-upload') => {
     if (!sessionId) return
+    sessionKindsRef.current.set(sessionId, kind)
     sessionIdsRef.current.add(sessionId)
     void pollOneRef.current(sessionId)
   }, [])
@@ -162,7 +189,11 @@ export function ActivityProvider({ children, ownerUserId }: { children: ReactNod
       total,
       placesCreated,
       eta.estimatedMinutesRemaining,
-      complete ? true : alreadyAnnounced
+      complete ? true : alreadyAnnounced,
+      undefined,
+      true,
+      undefined,
+      sessionKindsRef.current.get(sessionId) ?? 'mass-upload',
     )
 
     const others = jobsRef.current.filter(job => job.id !== sessionId)
@@ -186,6 +217,8 @@ export function ActivityProvider({ children, ownerUserId }: { children: ReactNod
             true,
             updatedAt,
             left,
+            undefined,
+            sessionKindsRef.current.get(sessionId) ?? 'mass-upload',
           )
           commitJobs([...jobsRef.current.filter(job => job.id !== sessionId), announcedJob])
           completionToast(announcedJob)
@@ -197,6 +230,7 @@ export function ActivityProvider({ children, ownerUserId }: { children: ReactNod
   useEffect(() => {
     jobsRef.current = []
     sessionIdsRef.current.clear()
+    sessionKindsRef.current.clear()
     etaRef.current.clear()
     announcedRef.current.clear()
     pollGenerationRef.current.clear()
@@ -229,6 +263,7 @@ export function ActivityProvider({ children, ownerUserId }: { children: ReactNod
       const nowMs = Date.now()
       for (const session of data.sessions) {
         if (isDiscoverableSession(session, nowMs) && !announcedRef.current.has(session.id)) {
+          sessionKindsRef.current.set(session.id, session.meta?.activityKind ?? 'mass-upload')
           sessionIdsRef.current.add(session.id)
         }
       }

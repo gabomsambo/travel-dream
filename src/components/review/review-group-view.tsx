@@ -46,7 +46,7 @@ export function ReviewGroupView({
   const first = members[0]
   const url = first?.screenshotUrl ?? null
   const available = shotAvailable(url)
-  const title = screenshotTitle(first?.screenshotName)
+  const title = screenshotTitle(first?.screenshotName, first?.isLinkSource ? first.evidenceLabel : undefined)
   const countLabel = groupCountLabel(members.length, members.map((member) => member.city))
   const included = members.filter((member) => !excluded[member.placeId]).length
   const when = formatDateTime(first?.screenshotCreatedAt)
@@ -70,7 +70,7 @@ export function ReviewGroupView({
           </button>
         ) : (
           <div className="grid min-h-48 place-items-center rounded-2xl border bg-muted/40 p-6 text-center text-sm text-muted-foreground">
-            <span><ImageIcon className="mx-auto mb-2 h-7 w-7" aria-hidden />Screenshot unavailable</span>
+            <span><ImageIcon className="mx-auto mb-2 h-7 w-7" aria-hidden />{first?.isLinkSource ? 'No image to show' : 'Screenshot unavailable'}</span>
           </div>
         )}
         {(first?.screenshotName || when) && (

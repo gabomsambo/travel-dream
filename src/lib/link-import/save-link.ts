@@ -247,6 +247,12 @@ function metaWithoutCachedExtraction(meta: SourceMeta): SourceMeta {
   return { ...meta, massUpload: kept };
 }
 
+function extractionHasPlaces(value: unknown): boolean {
+  if (!value || typeof value !== 'object' || !('places' in value)) return false;
+  const places = (value as { places?: unknown }).places;
+  return Array.isArray(places) && places.length > 0;
+}
+
 function shouldRequeueExisting(
   status: string | null | undefined,
   priorCaption: string | undefined,
@@ -257,6 +263,7 @@ function shouldRequeueExisting(
   if (status === 'failed' || status === 'stalled') return true;
   const captionChanged = Boolean(caption) && caption !== priorCaption;
   if (captionChanged && hasRetainedExtraction) return false;
+  if (status === 'completed' && hasPlaces) return false;
   if (status === 'completed' && !hasPlaces) return true;
   if (captionChanged) return true;
   return false;
@@ -297,7 +304,7 @@ async function refreshExistingLink(
   const priorCaption = priorLink?.captionText;
   const mergedCaption = caption || priorCaption || details.caption;
   const hasPlaces = await sourceHasLinkedPlaces(tdb, existing.id);
-  const hasRetainedExtraction = Boolean(priorMeta.massUpload?.extraction);
+  const hasRetainedExtraction = extractionHasPlaces(priorMeta.massUpload?.extraction);
   const requeue = shouldRequeueExisting(
     existing.processingStatus,
     priorCaption,
@@ -338,10 +345,13 @@ async function refreshExistingLink(
       : {}),
     link: metaLink,
   };
-  // Caption changes update the source context, but do not throw away a paid
-  // Gemini extraction. It remains valid for the same saved social post.
+  // Caption changes update the source context. Keep paid work only when it
+  // actually found a place; a new caption on a source with no linked place is
+  // what a retry must re-read, so its cached extraction is cleared too.
   const captionChanged = Boolean(mergedCaption) && mergedCaption !== priorCaption;
-  if (requeue && !captionChanged) nextMeta = metaWithoutCachedExtraction(nextMeta);
+  if (!hasRetainedExtraction || (requeue && captionChanged && !hasPlaces)) {
+    nextMeta = metaWithoutCachedExtraction(nextMeta);
+  }
 
   const nextUri = link.needsResolution
     ? existing.uri

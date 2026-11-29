@@ -11,6 +11,7 @@ import { metaDroppingRetryPrevious } from './mass-upload/retry-previous';
 import { isClaimableNow } from './mass-upload/queue-sql';
 import { archivedAtForStatus } from './place-status';
 import { usablePin } from './place-coords';
+import { selectTikTokPhotoPlaceForSlide } from './link-import/place-filter';
 import type { NewSource, NewPlace, NewCollection, Source, Place, Collection } from '@/types/database';
 import type { ExtractedPlace, ExtractionResult, ExtractionMetadata } from '@/types/llm-extraction';
 import type { PipelinePlace } from '@/types/extraction-pipeline';
@@ -2064,47 +2065,58 @@ export async function createPlacesFromPipeline(
       if (screenshotUri && knownPhotoPlaceIds.length > 0) {
         // A carousel already linked to places by its post should not mint a
         // different place from every ambiguous slide. Still read each image;
-        // attach its evidence only to the post's user-owned place candidates.
+        // attach its evidence only to the one known place it depicts.
         const knownRows = await tx.select().from(places).where(and(
           eq(places.userId, userId),
           inArray(places.id, knownPhotoPlaceIds),
         )) as Place[];
         // The ids frozen onto the photo were captured when the post was read. A
         // place merged since then is archived, so attach to the survivor the
-        // merge left behind instead of the hidden row.
+        // merge left behind instead of the hidden row. Keep the stored order so
+        // the tagged or main place stays the fallback.
+        const knownById = new Map(knownRows.map((row) => [row.id, row]));
         const knownPlaces: Place[] = [];
-        for (const row of knownRows) {
+        for (const id of knownPhotoPlaceIds) {
+          const row = knownById.get(id);
+          if (!row) continue;
           const resolved = await resolveIdentityMatch(tx, [row], userId);
           if (!knownPlaces.some((place) => place.id === resolved.id)) knownPlaces.push(resolved);
         }
-        const links = knownPlaces.map((place) => ({ sourceId, placeId: place.id }));
-        if (links.length > 0) await tx.insert(sourcesToPlaces).values(links).onConflictDoNothing();
-        if (knownPlaces.length > 0) {
-          const priorPhotoLinks = await tx.select({ placeId: attachments.placeId }).from(attachments).where(and(
-            inArray(attachments.placeId, knownPlaces.map((place) => place.id)),
+        const slidePlace = selectTikTokPhotoPlaceForSlide(knownPlaces, pipelinePlaces.map((place) => place.name));
+        const targetPlaces = slidePlace ? [slidePlace] : [];
+        if (targetPlaces.length > 0) {
+          await tx.insert(sourcesToPlaces)
+            .values({ sourceId, placeId: targetPlaces[0].id })
+            .onConflictDoNothing();
+          const [priorPhoto] = await tx.select({ placeId: attachments.placeId }).from(attachments).where(and(
+            eq(attachments.placeId, targetPlaces[0].id),
             eq(attachments.uri, screenshotUri),
-          ));
-          const priorPhotoPlaceIds = new Set<string>(priorPhotoLinks.map((attachment: { placeId: string }) => attachment.placeId));
-          const newPhotos = knownPlaces.filter((place) => !priorPhotoPlaceIds.has(place.id));
-          if (newPhotos.length > 0) await tx.insert(attachments).values(newPhotos.map((place) => ({
-            placeId: place.id,
+          )).limit(1);
+          const [primary] = meta?.tiktokPhotoImport?.index === 0
+            ? await tx.select({ id: attachments.id }).from(attachments).where(and(
+                eq(attachments.placeId, targetPlaces[0].id),
+                eq(attachments.isPrimary, 1),
+              )).limit(1)
+            : [];
+          if (!priorPhoto) await tx.insert(attachments).values({
+            placeId: targetPlaces[0].id,
             type: 'photo' as const,
             uri: screenshotUri,
             filename: meta?.uploadInfo?.originalName || 'TikTok photo.jpg',
             mimeType: meta?.uploadInfo?.mimeType || 'image/jpeg',
             fileSize: meta?.uploadInfo?.fileSize || null,
             thumbnailUri: meta?.uploadInfo?.thumbnailPath || meta?.massUpload?.thumbnailUrl || null,
-            isPrimary: 0,
+            isPrimary: meta?.tiktokPhotoImport?.index === 0 && !primary ? 1 : 0,
             ...(tiktokAttribution ? { source: 'tiktok' as const, attribution: tiktokAttribution } : {}),
-          })));
+          });
           await tx.update(sourcesCurrentSchema)
             .set({ meta: metaSettingMassUploadOutcome({
               created: [],
-              linked: knownPlaces.map((place) => ({ placeId: place.id, reason: 'exact_name_city_country' })),
+              linked: [{ placeId: targetPlaces[0].id, reason: 'exact_name_city_country' }],
             }) })
             .where(and(eq(sourcesCurrentSchema.id, sourceId), eq(sourcesCurrentSchema.userId, userId)));
         }
-        return Object.assign(knownPlaces, { createdCount: 0 }) as CreatePlacesFromPipelineResult;
+        return Object.assign(targetPlaces, { createdCount: 0 }) as CreatePlacesFromPipelineResult;
       }
       const resolvedPlaces: Place[] = [];
       const createdIds = new Set(recordedCreatedPlaceIds(meta));

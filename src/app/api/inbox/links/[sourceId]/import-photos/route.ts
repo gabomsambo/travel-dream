@@ -2,12 +2,13 @@ import { createHash, randomUUID } from 'crypto';
 import { NextRequest, NextResponse, after } from 'next/server';
 import sharp from 'sharp';
 import { eq, inArray } from 'drizzle-orm';
-import { places, sourcesToPlaces } from '@/db/schema';
+import { places, sourcesToPlaces, uploadSessions } from '@/db/schema';
 import { sourcesCurrentSchema } from '@/db/schema/sources-current';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { forUser } from '@/lib/tenant-db';
 import { parseSocialLink } from '@/lib/link-import/url';
 import { withoutCountryHashtags } from '@/lib/link-import/extraction-context';
+import { selectTikTokPhotoPlaces } from '@/lib/link-import/place-filter';
 import { isLinkDetails, isLinkProviderResult } from '@/lib/link-import/details';
 import { tiktokReaderMessage } from '@/lib/inbox-link-items';
 import { tiktokPageProvider, isTikTokImageCdnUrl } from '@/lib/link-import/providers/tiktok-page';
@@ -66,6 +67,16 @@ type Claim =
 /** Both post forms can carry a carousel: TikTok serves photo posts under /video/. */
 function isTikTokPostKind(kind: string | undefined): boolean {
   return kind === 'tiktok-photo' || kind === 'tiktok-video';
+}
+
+function extractedPlaceNames(source: typeof sourcesCurrentSchema.$inferSelect): string[] {
+  const extraction: unknown = source.meta?.massUpload?.extraction;
+  if (!extraction || typeof extraction !== 'object' || !('places' in extraction) || !Array.isArray(extraction.places)) return [];
+  return extraction.places.flatMap((place: unknown) =>
+    place && typeof place === 'object' && 'name' in place && typeof place.name === 'string'
+      ? [place.name]
+      : [],
+  );
 }
 
 function safeCdnUrl(value: string): URL | null {
@@ -305,21 +316,36 @@ export async function POST(
       ? await tdb.selectFields(places, {
           id: places.id,
           name: places.name,
+          kind: places.kind,
           city: places.city,
+          admin: places.admin,
           country: places.country,
         }, inArray(places.id, knownPlaceIds))
       : [];
+    const placeById = new Map(knownPlaces.map((place) => [place.id, place]));
+    const orderedKnownPlaces = knownPlaceIds.flatMap((id) => {
+      const place = placeById.get(id);
+      return place ? [place] : [];
+    });
+    const taggedPlaceName = details.placeName ?? storedLink?.details?.placeName ?? storedLink?.placeName;
+    const knownPhotoPlaces = selectTikTokPhotoPlaces(
+      orderedKnownPlaces,
+      taggedPlaceName,
+      extractedPlaceNames(claim.source),
+    );
+    const knownPhotoPlaceIds = knownPhotoPlaces.map((place) => place.id);
     const photoCaption = withoutCountryHashtags(details.caption);
     const photoContext = [
       photoCaption ? `TikTok post caption: ${photoCaption}` : '',
-      details.placeName ? `TikTok tagged place: ${details.placeName}` : '',
+      taggedPlaceName ? `TikTok tagged place: ${taggedPlaceName}` : '',
       details.placeAddress ? `TikTok tagged place address: ${details.placeAddress}` : '',
       details.placeCity ? `TikTok tagged place city: ${details.placeCity}` : '',
-      knownPlaces.length > 0
-        ? `Places already identified from this post: ${knownPlaces.map((place) => [place.name, place.city, place.country].filter(Boolean).join(', ')).join('; ')}`
+      knownPhotoPlaces.length > 0
+        ? `Places already identified from this post: ${knownPhotoPlaces.map((place) => [place.name, place.city, place.country].filter(Boolean).join(', ')).join('; ')}`
         : '',
     ].filter(Boolean).join('\n').slice(0, 8_000);
     const ids = images.map(() => `src_${randomUUID()}`);
+    const sessionId = `session_${randomUUID()}`;
     await reserveSpend('blob-bytes', user.id, totalBytes);
     const rows: Array<Omit<typeof sourcesCurrentSchema.$inferInsert, 'userId'>> = [];
     for (let index = 0; index < images.length; index += 1) {
@@ -359,6 +385,7 @@ export async function POST(
           width: image.width,
           height: image.height,
           uploadInfo: {
+            sessionId,
             originalName: filename,
             fileSize: image.bytes.byteLength,
             mimeType: image.mimeType,
@@ -371,7 +398,7 @@ export async function POST(
             handle,
             index,
             context: photoContext,
-            knownPlaceIds,
+            knownPlaceIds: knownPhotoPlaceIds,
           },
         },
         createdAt,
@@ -390,12 +417,32 @@ export async function POST(
       const [currentParent] = await tx.select(sourcesCurrentSchema, eq(sourcesCurrentSchema.id, requestedSourceId)).limit(1);
       if (!currentParent?.meta?.link) throw new PhotoImportError('Inbox link was removed during photo import', 502);
       await tx.insertMany(sourcesCurrentSchema, rows);
+      await tx.insert(uploadSessions, {
+        id: sessionId,
+        startedAt: new Date().toISOString(),
+        fileCount: ids.length,
+        completedCount: 0,
+        failedCount: 0,
+        status: 'active',
+        meta: {
+          uploadedFiles: ids,
+          processingQueue: [],
+          errors: [],
+          activityKind: 'tiktok-photo-import',
+        },
+      });
       await tx.update(sourcesCurrentSchema, {
         meta: {
           ...currentParent.meta,
           link: {
             ...currentParent.meta.link,
-            tiktokPhotoImport: { status: 'imported', requestedAt: new Date().toISOString(), sourceIds: ids, count: ids.length },
+            tiktokPhotoImport: {
+              status: 'imported',
+              requestedAt: new Date().toISOString(),
+              sessionId,
+              sourceIds: ids,
+              count: ids.length,
+            },
           },
         },
         updatedAt: new Date().toISOString(),
@@ -404,7 +451,7 @@ export async function POST(
 
     uploadedUrls = [];
     scheduleQueue();
-    return NextResponse.json({ imported: ids.length, sourceIds: ids });
+    return NextResponse.json({ imported: ids.length, sourceIds: ids, sessionId });
   } catch (error) {
     if (uploadedUrls.length > 0) {
       try {

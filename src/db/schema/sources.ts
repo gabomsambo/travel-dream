@@ -117,6 +117,8 @@ export const uploadSessions = sqliteTable('upload_sessions', {
      * JSON boolean or `1` from SQLite json_set(true).
      */
     processingStarted?: boolean | 1;
+    /** Tags a queue session so the activity bell can render feature-specific copy. */
+    activityKind?: 'tiktok-photo-import';
   }>(),
 }, (table) => ({
   statusIdx: index('upload_sessions_status_idx').on(table.status),

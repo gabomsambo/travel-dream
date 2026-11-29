@@ -165,6 +165,26 @@ describe('describeSource', () => {
     expect(d.title).toBe('TikTok photo')
     expect(d.detail).toEqual(['Apr 14, 2024'])
   })
+
+  it('names a saved social link by its platform and post kind', () => {
+    const d = describeSource({
+      type: 'url',
+      createdAt: '2024-05-01T09:00:00.000Z',
+      meta: {
+        link: {
+          originalUrl: 'https://www.instagram.com/reel/C5abc/',
+          canonicalUrl: 'https://www.instagram.com/reel/C5abc/',
+          platform: 'instagram',
+          kind: 'instagram-reel',
+          needsResolution: false,
+          resolution: { status: 'not-needed' },
+          providers: [],
+        },
+      },
+    })
+    expect(d.title).toBe('Instagram reel')
+    expect(d.url).toBe('https://www.instagram.com/reel/C5abc/')
+  })
 })
 
 describe('confidenceLabel', () => {

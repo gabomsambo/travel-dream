@@ -14,6 +14,7 @@ interface ScreenshotEvidenceProps {
   url: string | null
   name: string | null
   evidenceLabel?: string
+  isLinkSource?: boolean
   createdAt: string | null
   placeName: string
   siblings: ReviewScreenshotSibling[]
@@ -49,6 +50,7 @@ export function ScreenshotEvidence({
   url,
   name,
   evidenceLabel = 'From your screenshot',
+  isLinkSource = false,
   createdAt,
   placeName,
   siblings,
@@ -67,11 +69,12 @@ export function ScreenshotEvidence({
     ? `${position + 1} of ${shown.length} places in it`
     : 'Tap to zoom'
   const when = formatDateTime(createdAt)
+  const unavailableLabel = isLinkSource ? 'No image to show' : 'Screenshot unavailable'
 
   const openZoom = () => onZoomOpenChange(true)
 
   return (
-    <aside className="order-first min-w-0 xl:order-none" aria-label="Screenshot evidence">
+    <aside className="order-first min-w-0 xl:order-none" aria-label={isLinkSource ? 'Post evidence' : 'Screenshot evidence'}>
       <button
         type="button"
         onClick={openZoom}
@@ -88,7 +91,7 @@ export function ScreenshotEvidence({
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-semibold">{evidenceLabel}</span>
           <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-            {available ? countLabel : 'Screenshot unavailable'}
+            {available ? countLabel : unavailableLabel}
           </span>
         </span>
         {available && (
@@ -115,7 +118,7 @@ export function ScreenshotEvidence({
             </button>
           ) : (
             <div className="mt-2.5 grid min-h-36 place-items-center rounded-2xl bg-muted/50 p-6 text-center text-sm text-muted-foreground">
-              <span><ImageIcon className="mx-auto mb-2 h-7 w-7" aria-hidden />Screenshot unavailable</span>
+              <span><ImageIcon className="mx-auto mb-2 h-7 w-7" aria-hidden />{unavailableLabel}</span>
             </div>
           )}
           {(name || when) && (
@@ -127,7 +130,9 @@ export function ScreenshotEvidence({
           {several && (
             <div className="mt-4">
               <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">
-                {evidenceLabel === 'From this TikTok post' ? 'In this TikTok post' : 'In this screenshot'} · {shown.length} places
+                {evidenceLabel === 'From this TikTok post'
+                  ? 'In this TikTok post'
+                  : isLinkSource ? 'In this post' : 'In this screenshot'} · {shown.length} places
               </h3>
               <ul className="mt-2.5 flex flex-col gap-1.5">
                 {shown.map((sibling) => {

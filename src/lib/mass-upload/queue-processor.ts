@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import sharp from 'sharp';
 import { put } from '@vercel/blob';
 import type { Source } from '@/types/database';
-import type { GeminiExtractionResult } from '@/types/extraction-pipeline';
+import type { GeminiExtractionResult, PipelinePlace } from '@/types/extraction-pipeline';
 import type { LinkDetails, LinkProviderRecord } from '@/types/link-import';
 import {
   cacheSourceProcessingWork,
@@ -22,6 +22,7 @@ import { getGooglePlacesEnrichmentService, GooglePlacesUnavailableError } from '
 import { QUEUE_CONFIG } from './queue-config';
 import { extractionContext } from '@/lib/link-import/extraction-context';
 import { withTikTokTaggedPlace } from '@/lib/link-import/tiktok-place';
+import { filterSocialLinkEnrichedPlaces, filterSocialLinkExtractedPlaces, filterSocialLinkPlaces } from '@/lib/link-import/place-filter';
 import { isLinkDetails, isLinkProviderResult, type LinkDetailsProvider } from '@/lib/link-import/details';
 import { tiktokPageProvider } from '@/lib/link-import/providers/tiktok-page';
 import { instagramPreviewProvider } from '@/lib/link-import/providers/instagram-preview';
@@ -450,6 +451,11 @@ async function runPipeline(
       inFlight.extraction = { promise: pending };
       extraction = await withAbort(pending, signal);
       inFlight.extraction = undefined;
+    }
+    if (extraction) {
+      // Sanitize model output before caching it so countries and areas cannot
+      // survive retries as if they were successful place results.
+      extraction = { ...extraction, places: filterSocialLinkPlaces(extraction.places) };
       await cacheSourceProcessingWork(source.id, leaseId, { extraction });
     }
     // The page read may have just stored the TikTok POI on the source. Refresh
@@ -486,33 +492,62 @@ async function runPipeline(
   // Older cached extractions predate deterministic POI handling. Apply this
   // even to cached results so a retry also preserves the tag.
   extraction = withTikTokTaggedPlace(extraction, meta.link?.platform === 'tiktok' ? meta.link.details : undefined);
+  if (source.type === 'url' && extraction) {
+    extraction = { ...extraction, places: filterSocialLinkPlaces(extraction.places) };
+  }
 
   if (!(await markSourceEnriching(source.id, leaseId))) {
     throw new ProcessingInterrupted('Lease lost before enrichment', 'watchdog');
   }
 
-  // A carousel slide whose post already linked its places only attaches the
-  // photo to those places; enriching its own extraction would be discarded.
+  // A carousel slide whose post already linked its places matches its own read
+  // against those places; enriching its extraction would mint new ones.
   const knownPhotoPlaceIds = source.type === 'screenshot'
     ? meta.tiktokPhotoImport?.knownPlaceIds ?? []
     : [];
 
   signal.throwIfAborted();
-  const enrichedPlaces = knownPhotoPlaceIds.length > 0
-    ? []
-    : await getGooglePlacesEnrichmentService().enrichPlaces(
-        extraction?.places ?? [],
-        source.userId,
-        signal
-      );
+  let enrichedPlaces: PipelinePlace[];
+  if (knownPhotoPlaceIds.length > 0) {
+    enrichedPlaces = (extraction?.places ?? []).map((place) => ({
+      ...place,
+      coords: null,
+      address: place.address ?? null,
+      googlePlaceId: null,
+    }));
+  } else {
+    const candidates = source.type === 'url'
+      ? await getGooglePlacesEnrichmentService().enrichPlaces(
+          extraction?.places ?? [],
+          source.userId,
+          signal,
+          { allowNameOnly: true }
+        )
+      : await getGooglePlacesEnrichmentService().enrichPlaces(
+          extraction?.places ?? [],
+          source.userId,
+          signal
+        );
+    enrichedPlaces = source.type === 'url'
+      ? filterSocialLinkEnrichedPlaces(candidates)
+      : candidates;
+    // Persist the post-filter list, empty included, so a later caption retry
+    // does not mistake a discarded area for a found place.
+    if (source.type === 'url' && extraction) {
+      const kept = filterSocialLinkExtractedPlaces(extraction.places, candidates);
+      if (kept.length !== extraction.places.length) {
+        extraction = { ...extraction, places: kept };
+        await cacheSourceProcessingWork(source.id, leaseId, { extraction });
+      }
+    }
+  }
 
   const tagged = meta.link?.details;
   if (tagged?.placeName) {
     const taggedName = tagged.placeName.trim().toLocaleLowerCase();
     const poi = enrichedPlaces.find((place) => place.name.trim().toLocaleLowerCase() === taggedName);
     if (poi) {
-      if (tagged.placeAddress) poi.address = tagged.placeAddress;
-      if (tagged.placeCity) poi.city = tagged.placeCity;
+      if (tagged.placeAddress && !poi.address) poi.address = tagged.placeAddress;
     }
   }
 

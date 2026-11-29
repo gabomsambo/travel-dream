@@ -257,7 +257,7 @@ describe('POST /api/inbox/links', () => {
             resolution: { status: 'not-needed' },
             providers: [],
           },
-          massUpload: { extraction: { places: [] }, extractedAt: '2026-01-01T00:00:00.000Z' },
+          massUpload: { extraction: { places: [{ name: 'Manteigaria' }] }, extractedAt: '2026-01-01T00:00:00.000Z' },
         }),
         first.sourceId,
       ],
@@ -273,7 +273,7 @@ describe('POST /api/inbox/links', () => {
     expect(String(await readCell('SELECT ocr_text FROM sources WHERE id = ?', [first.sourceId]))).toContain('Manteigaria in Lisbon');
     const meta = await jsonMeta(first.sourceId);
     expect(meta.link.captionText).toBe('Try Manteigaria in Lisbon');
-    expect(meta.massUpload?.extraction).toEqual({ places: [] });
+    expect(meta.massUpload?.extraction).toEqual({ places: [{ name: 'Manteigaria' }] });
     expect(dispatchProcessors).not.toHaveBeenCalled();
   });
 
@@ -640,7 +640,7 @@ describe('POST /api/inbox/links', () => {
     expect(dispatchProcessors).toHaveBeenCalled();
   });
 
-  it('updates a caption in place without requeueing when the extraction is retained', async () => {
+  it('requeues and clears an empty extraction when a caption changes', async () => {
     const first = await (await save(CANONICAL_VIDEO)).json() as { sourceId: string };
     await databaseExec(
       `UPDATE sources SET processing_status = ?, processing_attempts = ?, processing_interruptions = ?, meta = ? WHERE id = ?`,
@@ -672,13 +672,91 @@ describe('POST /api/inbox/links', () => {
     expect(secondResponse.status).toBe(200);
     expect(second).toMatchObject({ sourceId: first.sourceId, duplicate: true });
     expect(await readCell('SELECT processing_status FROM sources WHERE id = ?', [first.sourceId])).toBe('queued');
-    expect(await readCell('SELECT processing_attempts FROM sources WHERE id = ?', [first.sourceId])).toBe(1);
-    expect(await readCell('SELECT processing_interruptions FROM sources WHERE id = ?', [first.sourceId])).toBe(2);
+    expect(await readCell('SELECT processing_attempts FROM sources WHERE id = ?', [first.sourceId])).toBe(0);
+    expect(await readCell('SELECT processing_interruptions FROM sources WHERE id = ?', [first.sourceId])).toBe(0);
     expect(String(await readCell('SELECT ocr_text FROM sources WHERE id = ?', [first.sourceId]))).toContain('Manteigaria in Lisbon');
     const meta = await jsonMeta(first.sourceId);
     expect(meta.link.captionText).toBe('Try Manteigaria in Lisbon');
-    expect(meta.massUpload?.extraction).toEqual({ places: [] });
-    expect(dispatchProcessors).not.toHaveBeenCalled();
+    expect(meta.massUpload?.extraction).toBeUndefined();
+    expect(dispatchProcessors).toHaveBeenCalled();
+  });
+
+  it('retries a failed Instagram read from an empty extraction when a caption is added', async () => {
+    const instagramUrl = 'https://www.instagram.com/p/C8abcDEFghi/';
+    const first = await (await save(instagramUrl)).json() as { sourceId: string };
+    await databaseExec(
+      `UPDATE sources SET processing_status = ?, meta = ? WHERE id = ?`,
+      [
+        'completed',
+        JSON.stringify({
+          platform: 'instagram',
+          link: {
+            originalUrl: instagramUrl,
+            canonicalUrl: instagramUrl,
+            platform: 'instagram',
+            kind: 'instagram-post',
+            postId: 'C8abcDEFghi',
+            needsResolution: false,
+            resolution: { status: 'not-needed' },
+            providers: [{
+              provider: 'instagram-preview',
+              status: 'empty',
+              reason: 'format_changed',
+              fetchedAt: '2026-11-29T00:00:00.000Z',
+            }],
+          },
+          massUpload: { extraction: { places: [] }, extractedAt: '2026-11-29T00:00:00.000Z' },
+        }),
+        first.sourceId,
+      ],
+    );
+
+    (dispatchProcessors as jest.Mock).mockClear();
+    const response = await save(instagramUrl, 'Convent of Christ in Tomar');
+    const body = await response.json() as { sourceId: string; duplicate: boolean };
+    expect(body).toMatchObject({ sourceId: first.sourceId, duplicate: true });
+    expect(await readCell('SELECT processing_status FROM sources WHERE id = ?', [first.sourceId])).toBe('queued');
+    expect((await jsonMeta(first.sourceId)).massUpload?.extraction).toBeUndefined();
+    expect((await jsonMeta(first.sourceId)).link.captionText).toBe('Convent of Christ in Tomar');
+    expect(dispatchProcessors).toHaveBeenCalled();
+  });
+
+  it('clears a stale cached area when a new caption retries a failed source', async () => {
+    const instagramUrl = 'https://www.instagram.com/p/C8abcDEFghi/';
+    const first = await (await save(instagramUrl)).json() as { sourceId: string };
+    await databaseExec(
+      `UPDATE sources SET processing_status = ?, meta = ? WHERE id = ?`,
+      [
+        'failed',
+        JSON.stringify({
+          platform: 'instagram',
+          link: {
+            originalUrl: instagramUrl,
+            canonicalUrl: instagramUrl,
+            platform: 'instagram',
+            kind: 'instagram-post',
+            postId: 'C8abcDEFghi',
+            needsResolution: false,
+            resolution: { status: 'not-needed' },
+            providers: [],
+          },
+          massUpload: {
+            extraction: { places: [{ name: 'Alfama', kind: 'landmark', city: null, country: null, admin: null }] },
+            extractedAt: '2026-11-29T00:00:00.000Z',
+          },
+        }),
+        first.sourceId,
+      ],
+    );
+
+    (dispatchProcessors as jest.Mock).mockClear();
+    const response = await save(instagramUrl, 'Convent of Christ in Tomar');
+    const body = await response.json() as { sourceId: string; duplicate: boolean };
+    expect(body).toMatchObject({ sourceId: first.sourceId, duplicate: true });
+    expect(await readCell('SELECT processing_status FROM sources WHERE id = ?', [first.sourceId])).toBe('queued');
+    expect((await jsonMeta(first.sourceId)).massUpload?.extraction).toBeUndefined();
+    expect((await jsonMeta(first.sourceId)).link.captionText).toBe('Convent of Christ in Tomar');
+    expect(dispatchProcessors).toHaveBeenCalled();
   });
 
   it('updates a caption in place on a completed source that already has places', async () => {
@@ -725,7 +803,7 @@ describe('POST /api/inbox/links', () => {
     expect(String(await readCell('SELECT ocr_text FROM sources WHERE id = ?', [first.sourceId]))).toContain('Manteigaria in Lisbon');
     const meta = await jsonMeta(first.sourceId);
     expect(meta.link.captionText).toBe('Try Manteigaria in Lisbon');
-    expect(meta.massUpload?.extraction).toEqual({ places: [] });
+    expect(meta.massUpload?.extraction).toBeUndefined();
     expect(dispatchProcessors).not.toHaveBeenCalled();
   });
 

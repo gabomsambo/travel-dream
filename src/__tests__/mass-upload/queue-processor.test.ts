@@ -302,7 +302,44 @@ describe('processQueue', () => {
     expect(mockCache).toHaveBeenCalledWith(source.id, expect.any(String), {
       extraction: expect.any(Object),
     });
-    expect(mockEnrichPlaces).toHaveBeenCalledWith(expect.any(Array), expect.any(String), expect.any(AbortSignal));
+    expect(mockEnrichPlaces).toHaveBeenCalledWith(expect.any(Array), expect.any(String), expect.any(AbortSignal), {
+      allowNameOnly: true,
+    });
+  });
+
+  it('does not save a social-link area name that Google reports as a locality', async () => {
+    const source = createMockSource({
+      type: 'url',
+      uri: 'https://www.tiktok.com/@creator/video/7694185850497666335',
+      ocrText: 'Social link and caption: weekend in Alfama',
+      meta: { platform: 'tiktok', link: { kind: 'tiktok-video' } },
+    });
+    queueOf(source);
+    mockExtractFromText.mockResolvedValue({
+      ...createMockExtractionResult(),
+      places: [{
+        ...createMockExtractionResult().places[0],
+        name: 'Alfama',
+        kind: 'landmark',
+        city: null,
+        country: null,
+        admin: null,
+      }],
+    });
+    mockEnrichPlaces.mockImplementation(async (places: Array<Record<string, unknown>>) =>
+      places.map((place) => ({
+        ...place,
+        coords: null,
+        address: null,
+        googlePlaceId: 'ChIJ_alfama',
+        googleTypes: ['locality', 'political'],
+      })),
+    );
+
+    const result = await processQueue({ workerId: 'w_area_name' });
+
+    expect(result.completed).toBe(1);
+    expect(mockCreatePlaces).not.toHaveBeenCalled();
   });
 
   it('defers throttled TikTok links without consuming interruption budget', async () => {
@@ -759,6 +796,7 @@ describe('processQueue', () => {
       [expect.objectContaining({ name: details.placeName, address: details.placeAddress, city: null })],
       source.userId,
       expect.any(AbortSignal),
+      { allowNameOnly: true },
     );
   });
 

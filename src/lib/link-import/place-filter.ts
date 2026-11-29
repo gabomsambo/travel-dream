@@ -1,7 +1,7 @@
 import { isCountryName } from '@/lib/link-import/country-names';
 import type { GeminiExtractedPlace, PipelinePlace } from '@/types/extraction-pipeline';
 
-const AREA_KINDS = new Set([
+export const AREA_KINDS = new Set([
   'city',
   'neighborhood',
   'district',

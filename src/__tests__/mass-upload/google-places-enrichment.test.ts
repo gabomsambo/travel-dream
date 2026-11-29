@@ -185,6 +185,21 @@ describe('GooglePlacesEnrichmentService', () => {
       expect(results[0].googlePlaceId).toBeNull();
     });
 
+    it('looks up a name-only place when name-only lookups are allowed', async () => {
+      const place = makePlace({ name: 'Alfama', city: null, country: null });
+      mockFetchSequence(
+        makeAutocompleteResponse(),
+        makeDetailsResponse({ types: ['locality', 'political'] }),
+      );
+
+      const promise = service.enrichPlaces([place], 'user-a', undefined, { allowNameOnly: true });
+      await jest.runAllTimersAsync();
+      const [result] = await promise;
+
+      expect(global.fetch).toHaveBeenCalled();
+      expect(result.googleTypes).toEqual(['locality', 'political']);
+    });
+
     it('does NOT skip a place that has city but no country', async () => {
       const place = makePlace({ country: null });
       mockFetchSequence(makeAutocompleteResponse(), makeDetailsResponse());

@@ -24,6 +24,11 @@ interface AddressComponent {
   types: string[];
 }
 
+export interface EnrichOptions {
+  /** Look up a name with no location context so Google can classify it. */
+  allowNameOnly?: boolean;
+}
+
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 /** Places enriched at once. Small on purpose: this multiplies with the number of
@@ -79,7 +84,12 @@ export class GooglePlacesEnrichmentService {
    * is unavailable, so the caller can retry the screenshot instead of persisting
    * half-enriched places.
    */
-  async enrichPlaces(places: GeminiExtractedPlace[], userId = 'system:places-enrichment', signal?: AbortSignal): Promise<PipelinePlace[]> {
+  async enrichPlaces(
+    places: GeminiExtractedPlace[],
+    userId = 'system:places-enrichment',
+    signal?: AbortSignal,
+    options: EnrichOptions = {}
+  ): Promise<PipelinePlace[]> {
     // Local to this call: the service is a module-level singleton and several
     // screenshots enrich concurrently, so shared cache state would let one
     // screenshot drop another's in-flight lookups and pay Google twice.
@@ -91,7 +101,7 @@ export class GooglePlacesEnrichmentService {
       while (cursor < places.length) {
         const index = cursor++;
         signal?.throwIfAborted();
-        enriched[index] = await this.enrichOne(places[index], cache, userId, signal);
+        enriched[index] = await this.enrichOne(places[index], cache, userId, signal, options);
       }
     };
 
@@ -108,7 +118,8 @@ export class GooglePlacesEnrichmentService {
     place: GeminiExtractedPlace,
     cache: LookupCache,
     userId: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options: EnrichOptions = {}
   ): Promise<PipelinePlace> {
     const base: PipelinePlace = {
       ...place,
@@ -118,7 +129,7 @@ export class GooglePlacesEnrichmentService {
     };
 
     // Skip conditions — from test script + implementation plan
-    if (!place.name || (!place.city && !place.country && !place.address)) {
+    if (!place.name || (!options.allowNameOnly && !place.city && !place.country && !place.address)) {
       return base;
     }
     if (place.confidence < 0.3) return base;

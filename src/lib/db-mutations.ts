@@ -2326,9 +2326,9 @@ export async function claimNextQueuedSource(
         isClaimableNow(nowIso)
       ))
       .orderBy(
-        sql`${userTurns.lastTurn} IS NOT NULL`,
-        userTurns.lastTurn,
-        userTurns.servedCount,
+        sql`user_turns.last_turn IS NOT NULL`,
+        sql`user_turns.last_turn`,
+        sql`user_turns.served_count`,
         sourcesCurrentSchema.createdAt,
         sourcesCurrentSchema.id,
       )

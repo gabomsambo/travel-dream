@@ -74,7 +74,7 @@ async function source(
 
 async function screenModel(uploadId?: string) {
   const summary = await getInboxUploads(ALICE.id);
-  const addedAnotherWay = await getInboxPlacesAddedAnotherWay(ALICE.id, coveredUploadPlaceIds(summary.uploads));
+  const addedAnotherWay = await getInboxPlacesAddedAnotherWay(ALICE.id, coveredUploadPlaceIds(summary.uploads), []);
   return buildInboxScreen({
     uploads: summary.uploads,
     toReviewPlaceIds: summary.toReviewPlaceIds,
@@ -129,6 +129,56 @@ async function seedReady(): Promise<void> {
 }
 
 describe('inbox page', () => {
+  it('attaches imported carousel photos to the post places without creating places per slide', async () => {
+    const now = new Date().toISOString();
+    await execute(
+      `INSERT INTO places (id,user_id,name,kind,status,city,country,created_at,updated_at)
+       VALUES ('plc_post_garden',?,'Ajuda Botanical Garden','park','inbox','Lisbon','Portugal',?,?)`,
+      [ALICE.id, now, now],
+    );
+    await execute(
+      `INSERT INTO sources (id,user_id,type,uri,processing_status,meta,created_at,updated_at)
+       VALUES ('src_tiktok_slide',?,'screenshot','https://private.blob.test/slide.jpg','queued',?,?,?)`,
+      [ALICE.id, JSON.stringify({
+        tiktokPhotoImport: { postId: 'post-1', postUrl: 'https://www.tiktok.com/@creator/video/post-1', handle: 'creator', index: 0, knownPlaceIds: ['plc_post_garden'] },
+        uploadInfo: { originalName: 'garden-slide.jpg', mimeType: 'image/jpeg' },
+      }), now, now],
+    );
+    await execute(
+      `INSERT INTO sources (id,user_id,type,uri,processing_status,meta,created_at,updated_at)
+       VALUES ('src_tiktok_link',?,'url','https://www.tiktok.com/@creator/video/post-1','completed',?,?,?)`,
+      [ALICE.id, JSON.stringify({ link: { platform: 'tiktok', kind: 'tiktok-video' } }), now, now],
+    );
+    await execute(`INSERT INTO sources_to_places (source_id,place_id) VALUES ('src_tiktok_link','plc_post_garden')`);
+
+    const result = await createPlacesFromPipeline([place('Jardim do Torel', { city: 'Lisbon', country: 'Portugal' })], 'src_tiktok_slide', ALICE.id);
+
+    expect(result.createdCount).toBe(0);
+    expect(await execute(`SELECT id FROM places WHERE user_id = ? AND name = 'Jardim do Torel'`, [ALICE.id])).toMatchObject({ rows: [] });
+    expect(await execute(`SELECT place_id FROM sources_to_places WHERE source_id = 'src_tiktok_slide'`)).toMatchObject({ rows: [{ place_id: 'plc_post_garden' }] });
+    expect(await execute(`SELECT uri FROM attachments WHERE place_id = 'plc_post_garden'`)).toMatchObject({ rows: [{ uri: 'https://private.blob.test/slide.jpg' }] });
+    expect(await getInboxPlacesAddedAnotherWay(ALICE.id, [], ['src_tiktok_link'])).toEqual([]);
+  });
+
+  it('keeps places from links beyond the capped saved-link list visible', async () => {
+    const now = new Date().toISOString();
+    await execute(
+      `INSERT INTO places (id,user_id,name,kind,status,city,country,created_at,updated_at)
+       VALUES ('plc_old_link_place',?,'Old Link Garden','park','inbox','Lisbon','Portugal',?,?)`,
+      [ALICE.id, now, now],
+    );
+    await execute(
+      `INSERT INTO sources (id,user_id,type,uri,processing_status,meta,created_at,updated_at)
+       VALUES ('src_old_link',?,'url','https://www.tiktok.com/@creator/video/old','completed',?,?,?)`,
+      [ALICE.id, JSON.stringify({ link: { platform: 'tiktok', kind: 'tiktok-video' } }), now, now],
+    );
+    await execute(`INSERT INTO sources_to_places (source_id,place_id) VALUES ('src_old_link','plc_old_link_place')`);
+
+    const visible = await getInboxPlacesAddedAnotherWay(ALICE.id, [], []);
+    expect(visible.map((entry) => entry.id)).toContain('plc_old_link_place');
+    expect(await getInboxPlacesAddedAnotherWay(ALICE.id, [], ['src_old_link'])).toEqual([]);
+  });
+
   it('is the drop zone when nothing has been uploaded', async () => {
     render(<InboxScreen model={await screenModel()} />);
     expect(screen.getByRole('heading', { name: 'Drop your travel screenshots' })).toBeInTheDocument();

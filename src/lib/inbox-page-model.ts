@@ -1038,11 +1038,13 @@ function heroImages(uploads: InboxUploadBatch[]): InboxThumb[] {
 
 function buildHome(input: BuildInboxScreenInput): InboxHomeModel {
   const { uploads, toReviewPlaceIds, addedAnotherWay, now } = input;
-  const description = uploads.length === 0 && addedAnotherWay.length === 0
+  const reviewIds = Array.from(new Set([...toReviewPlaceIds, ...addedAnotherWay.map((place) => place.id)]));
+  const reviewCount = reviewIds.length;
+  const description = uploads.length === 0 && reviewCount === 0
     ? 'Your screenshots come back here as places.'
     : HOME_DESCRIPTION;
 
-  if (uploads.length === 0 && addedAnotherWay.length === 0) {
+  if (uploads.length === 0 && reviewCount === 0) {
     return {
       view: 'home',
       description,
@@ -1062,8 +1064,6 @@ function buildHome(input: BuildInboxScreenInput): InboxHomeModel {
   const readingBatch = uploads.find((upload) => upload.rows.stillReading.sourceIds.length > 0) ?? null;
   const open = uploads.filter((upload) => isOpen(upload) && upload.sessionId !== readingBatch?.sessionId);
   const finished = uploads.filter((upload) => !isOpen(upload));
-  const reviewIds = [...toReviewPlaceIds, ...addedAnotherWay.map((place) => place.id)];
-  const reviewCount = reviewIds.length;
   const live = uploads.some(stillInProgress);
 
   let hero: InboxHero;

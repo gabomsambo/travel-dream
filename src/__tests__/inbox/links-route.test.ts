@@ -227,6 +227,13 @@ describe('POST /api/inbox/links', () => {
         first.sourceId,
       ],
     );
+    for (const id of ['src_imported_one', 'src_imported_two']) {
+      await databaseExec(
+        `INSERT INTO sources (id,user_id,type,uri,processing_status,meta,created_at,updated_at)
+         VALUES (?,?,?,?,?,?,?,?)`,
+        [id, ALICE.id, 'screenshot', `https://store.private.blob.vercel-storage.com/${id}.jpg`, 'completed', '{}', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'],
+      );
+    }
 
     const secondResponse = await save(CANONICAL_VIDEO, 'Try Manteigaria in Lisbon');
     expect(secondResponse.status).toBe(200);

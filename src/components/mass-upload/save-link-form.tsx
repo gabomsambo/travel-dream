@@ -3,6 +3,14 @@
 import { useState, type FormEvent } from 'react'
 import { Link2, Loader2 } from 'lucide-react'
 import { Button } from '@/components/adapters/button'
+import { parseSocialLink } from '@/lib/link-import/url'
+
+function captionHint(url: string): string {
+  const parsed = parseSocialLink(url)
+  return parsed.supported && parsed.link.platform === 'tiktok'
+    ? 'We read TikTok captions automatically, so you rarely need to add anything here.'
+    : 'Add the caption if you can; place names are often there.'
+}
 
 export function SaveLinkForm({ onSaved }: { onSaved: () => void }) {
   const [url, setUrl] = useState('')
@@ -64,12 +72,12 @@ export function SaveLinkForm({ onSaved }: { onSaved: () => void }) {
           maxLength={8000}
           value={caption}
           onChange={(event) => setCaption(event.target.value)}
-          placeholder="Paste the caption too. Place names are often mentioned there."
+          placeholder="Add any extra context about this post"
           className="min-h-28 w-full resize-y rounded-xl border border-input bg-background px-4 py-3 text-base outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
         />
       </div>
       <p className="text-sm text-muted-foreground">
-        A caption helps find places when the link itself has no destination details.
+        {captionHint(url)}
       </p>
       {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
       <Button type="submit" size="lg" disabled={pending || !url.trim()} className="h-12 w-full rounded-xl text-base">

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { isTikTokPhotoImportStale } from '@/lib/link-import/tiktok-photo-import'
 
@@ -9,16 +9,45 @@ export function TikTokPhotoImportButton({
   status,
   requestedAt = null,
   count = 0,
+  readCompleted = 0,
+  readFailed = 0,
+  readTotal = 0,
+  removed = false,
+  placeSetPending = false,
 }: {
   sourceId: string
   status: 'importing' | 'imported' | 'failed' | null
   requestedAt?: string | null
   count?: number
+  readCompleted?: number
+  readFailed?: number
+  readTotal?: number
+  removed?: boolean
+  placeSetPending?: boolean
 }) {
   const router = useRouter()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [imported, setImported] = useState<number | null>(status === 'imported' ? count : null)
+
+  // An import that never recorded an outcome would otherwise disable this
+  // button for good; past the route's own staleness window it can be retried.
+  const importing = pending || (status === 'importing' && !isTikTokPhotoImportStale(requestedAt, Date.now()))
+  // The route records `imported` on the saved link, so a card mounted while the
+  // import was already running learns the outcome from its props, not from a
+  // local state that only the click that started it would have set.
+  useEffect(() => {
+    if (status !== 'imported') setImported(null)
+  }, [status])
+  const importedCount = imported ?? (status === 'imported' ? count : null)
+  const settled = readCompleted + readFailed
+  const readingPhotos = readTotal > 0 && settled < readTotal
+
+  useEffect(() => {
+    if (!importing && !(importedCount !== null && readingPhotos)) return
+    const timer = window.setInterval(() => router.refresh(), 4_000)
+    return () => window.clearInterval(timer)
+  }, [importing, importedCount, readingPhotos, router])
 
   async function importPhotos() {
     setPending(true)
@@ -38,15 +67,33 @@ export function TikTokPhotoImportButton({
     }
   }
 
-  // An import that never recorded an outcome would otherwise disable this
-  // button for good; past the route's own staleness window it can be retried.
-  const importing = pending || (status === 'importing' && !isTikTokPhotoImportStale(requestedAt, Date.now()))
-
-  if (imported !== null) {
+  if (importedCount !== null) {
+    if (removed) return <p className="mt-3 text-sm text-muted-foreground">Imported photos removed from your Inbox. Places keep any photos already added to them.</p>
+    const total = readTotal || count
+    const reading = total > 0 && settled < total
+    const progress = reading ? Math.min(settled + 1, total) : total
     return (
       <div className="mt-3 space-y-1 text-sm text-muted-foreground">
-        <p>{`${imported} ${imported === 1 ? 'photo' : 'photos'} imported and queued to read.`}</p>
-        <p>Each photo is read to find places. A photo is kept only on a place this import creates; a place you already had keeps its own photos.</p>
+        <p>{`${importedCount} ${importedCount === 1 ? 'photo' : 'photos'} imported and queued to read.`}</p>
+        {reading
+          ? <p role="status">Reading photo {progress} of {total}…</p>
+          : readFailed > 0
+            ? <p role="status">{`${readFailed} ${readFailed === 1 ? 'photo' : 'photos'} could not be read and ${readFailed === 1 ? 'was' : 'were'} not attached to any place.`}</p>
+            : <p>Photos read. They are attached to the places found in this TikTok post.</p>}
+      </div>
+    )
+  }
+
+  if (placeSetPending && !importing) {
+    return (
+      <div className="mt-3">
+        <button
+          type="button"
+          disabled
+          className="inline-flex min-h-10 items-center rounded-lg border border-border px-3 text-sm font-semibold text-primary disabled:cursor-wait disabled:opacity-60"
+        >
+          Still reading this post…
+        </button>
       </div>
     )
   }

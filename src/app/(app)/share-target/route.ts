@@ -11,16 +11,16 @@ import { checkRateLimit, getClientIdentifier } from '@/lib/rate-limit';
  * `text`, so the first TikTok or Instagram URL in any of the three is saved.
  *
  * Signed out, middleware sends the visitor through /login and back here with
- * the query intact. After signing in the link is not saved yet: the confirm
- * page asks for one tap, because the same-origin return from /login looks
- * exactly like a link on a page someone else controls. Signed in, that button
- * POSTs here and the browser lands on the link in the Inbox.
+ * the query (marker included) intact. The confirm page is only for arrivals
+ * without the marker; its button POSTs here and lands on the link in the Inbox.
  *
- * A GET that writes is what the share-target spec asks for, so it saves
- * straight away only for a navigation the browser itself started
- * (`Sec-Fetch-Site: none`, which is what a share-sheet launch sends). Every
- * other GET — same-origin (including the return from /login), same-site,
- * cross-site, or one with no fetch metadata — gets the confirm page instead.
+ * A GET that writes is what the share-target spec asks for, so a request saves
+ * straight away only when it carries the manifest's `src=pwa` marker *and* its
+ * fetch metadata says the navigation came from the installed app or this site
+ * (`Sec-Fetch-Site: none` on a cold start, `same-origin` when the app is already
+ * open). The marker alone is a query value any page can add, so it is never
+ * enough on its own. Everything else — a plain link, another site, a same-site
+ * subdomain, or a browser that sends no fetch metadata — gets the confirm page.
  * The confirm page's POST saves only when it is signed in and same-origin.
  */
 
@@ -49,6 +49,11 @@ function isSameOrigin(request: NextRequest): boolean {
   if (request.headers.get('sec-fetch-site') === 'same-origin') return true;
   const origin = request.headers.get('origin');
   return origin !== null && origin === request.nextUrl.origin;
+}
+
+function isInstalledShareNavigation(request: NextRequest): boolean {
+  const site = request.headers.get('sec-fetch-site');
+  return site === 'none' || site === 'same-origin';
 }
 
 function formValue(form: FormData, key: string): string | undefined {
@@ -82,7 +87,12 @@ export async function GET(request: NextRequest) {
   });
   if (!sharedUrl) return go(request, inboxWith('missing'));
 
-  if (request.headers.get('sec-fetch-site') !== 'none') return go(request, confirmWith(sharedUrl));
+  // `src=pwa` is the manifest marker, but it is only a query value, so it saves
+  // in one step only alongside fetch metadata that a cross-site navigation
+  // cannot produce. Arrivals without both still get an explicit tap.
+  if (params.get('src') !== 'pwa' || !isInstalledShareNavigation(request)) {
+    return go(request, confirmWith(sharedUrl));
+  }
 
   return saveAndGo(request, user.id, sharedUrl);
 }

@@ -24,6 +24,9 @@ import type {
 } from '@/lib/inbox-page-model'
 import type { InboxLinkItem } from '@/lib/inbox-link-items'
 import { TikTokPhotoImportButton } from '@/components/inbox/tiktok-photo-import-button'
+import { isLinkPlaceSetPending, isLinkStillProcessing } from '@/lib/link-import/tiktok-photo-import'
+import { InboxLinkControls } from '@/components/inbox/inbox-link-controls'
+import { InstallShareHint } from '@/components/inbox/install-share-hint'
 import { inboxLinkAnchorId, type ShareNotice } from '@/lib/link-import/shared-url'
 
 const TONE_ICON: Record<InboxRowTone, LucideIcon> = {
@@ -307,17 +310,22 @@ function LinkItemsSection({ items, highlightId }: { items: InboxLinkItem[]; high
       <div className="space-y-3">
         {items.map((item) => {
           const reviewPlaces = item.places.filter((place) => place.status === 'inbox')
-          const processing = ['queued', 'uploaded', 'extracting', 'enriching'].includes(item.processingStatus)
+          const processing = isLinkStillProcessing(item.processingStatus)
+          const placeSetPending = isLinkPlaceSetPending(item.processingStatus)
           const statusLine = reviewPlaces.length > 0
-            ? `${reviewPlaces.length} ${reviewPlaces.length === 1 ? 'place' : 'places'} ready to review.`
+            ? `From ${item.platform === 'tiktok' ? 'TikTok' : 'Instagram'} link · ${reviewPlaces.length} ${reviewPlaces.length === 1 ? 'place' : 'places'} ready to review.`
             : processing
               ? 'Reading the link and its saved text.'
               : item.processingStatus === 'stalled'
                 ? 'Still trying to read this link. It will retry automatically.'
                 : item.processingStatus === 'failed'
                   ? 'We could not finish processing this link.'
-                  : item.places.length > 0
+                  : item.libraryPlaces.length > 0
+                    ? `Also linked to ${item.libraryPlaces.length} ${item.libraryPlaces.length === 1 ? 'place' : 'places'} already in your Library: ${item.libraryPlaces.map((place) => place.name).join(', ')}.`
+                    : item.places.length > 0
                     ? `Found ${item.places.map((place) => place.name).join(', ')}.`
+                    : item.removedPlaceCount > 0
+                      ? `${item.removedPlaceCount} ${item.removedPlaceCount === 1 ? 'place was' : 'places were'} removed.`
                     : 'No places found yet.'
           return (
             <article
@@ -347,9 +355,14 @@ function LinkItemsSection({ items, highlightId }: { items: InboxLinkItem[]; high
                 </a>
               </div>
               <p className="mt-3 text-sm text-muted-foreground">{statusLine}</p>
+              {reviewPlaces.length > 0 && item.libraryPlaces.length > 0 && (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Also linked to {item.libraryPlaces.length} {item.libraryPlaces.length === 1 ? 'place' : 'places'} already in your Library: {item.libraryPlaces.map((place) => place.name).join(', ')}.
+                </p>
+              )}
               {item.readerMessage && <p className="mt-1 text-sm text-muted-foreground">{item.readerMessage}</p>}
               {(!item.hasHelpfulContext || item.readerMessage) && (
-                <p className="mt-1 text-sm text-muted-foreground">Paste the caption or add photos from your gallery to help find places.</p>
+                <p className="mt-1 text-sm text-muted-foreground">{item.platform === 'tiktok' ? 'We read TikTok captions automatically. Add photos from your gallery if they show more places.' : 'Add a caption or photos from your gallery to help find places.'}</p>
               )}
               {item.contentKind === 'photo' && (
                 <TikTokPhotoImportButton
@@ -357,6 +370,11 @@ function LinkItemsSection({ items, highlightId }: { items: InboxLinkItem[]; high
                   status={item.photoImportStatus ?? null}
                   requestedAt={item.photoImportRequestedAt ?? null}
                   count={item.photoImportCount}
+                  readCompleted={item.photoReadCompleted}
+                  readFailed={item.photoReadFailed}
+                  readTotal={item.photoReadTotal}
+                  removed={item.photoImportRemoved}
+                  placeSetPending={placeSetPending}
                 />
               )}
               {item.resolutionStatus === 'unresolved' && (
@@ -367,6 +385,7 @@ function LinkItemsSection({ items, highlightId }: { items: InboxLinkItem[]; high
                   Review {reviewPlaces[0].name}
                 </Link>
               )}
+              <InboxLinkControls sourceId={item.id} photoSourceIds={item.photoSourceIds} />
             </article>
           )
         })}
@@ -388,6 +407,7 @@ function HomeView({
 }) {
   return (
     <>
+      <InstallShareHint />
       <PageTitle title="Inbox" description={model.description} />
       {shareNotice && <ShareNoticeBanner notice={shareNotice} />}
       <div className="mb-4 flex justify-end"><InboxSaveLinkButton /></div>
@@ -509,7 +529,7 @@ export function InboxScreen({
   const sub = model.view === 'home' && model.hero.kind === 'review' ? model.hero.sub : undefined
   return (
     <div className="mx-auto max-w-[1080px] pb-24 md:pb-8">
-      <InboxLiveRefresh active={model.live || linkItems.some((item) => ['queued', 'uploaded', 'extracting', 'enriching'].includes(item.processingStatus))} />
+      <InboxLiveRefresh active={model.live || linkItems.some((item) => isLinkPlaceSetPending(item.processingStatus))} />
       <ReviewEnterKey href={model.enterHref} />
       {model.view === 'detail' ? <DetailView model={model} /> : <HomeView model={model} linkItems={linkItems} highlightLinkId={highlightLinkId} shareNotice={shareNotice} />}
       <Dock dock={dock} sub={sub} />

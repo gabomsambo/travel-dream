@@ -2,6 +2,28 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SaveLinkForm } from '@/components/mass-upload/save-link-form';
 
+it('tells TikTok users the caption is read automatically', () => {
+  render(<SaveLinkForm onSaved={jest.fn()} />);
+
+  fireEvent.change(screen.getByLabelText('TikTok or Instagram link'), {
+    target: { value: 'https://www.tiktok.com/@cafe/video/7412345678901234567' },
+  });
+
+  expect(screen.getByText('We read TikTok captions automatically, so you rarely need to add anything here.')).toBeInTheDocument();
+  expect(screen.queryByText('Add the caption if you can; place names are often there.')).not.toBeInTheDocument();
+});
+
+it('asks Instagram users to add the caption when they can', () => {
+  render(<SaveLinkForm onSaved={jest.fn()} />);
+
+  fireEvent.change(screen.getByLabelText('TikTok or Instagram link'), {
+    target: { value: 'https://www.instagram.com/reel/C8abcDEFghi/' },
+  });
+
+  expect(screen.getByText('Add the caption if you can; place names are often there.')).toBeInTheDocument();
+  expect(screen.queryByText(/We read TikTok captions automatically/)).not.toBeInTheDocument();
+});
+
 it('posts the pasted URL and optional caption, then reports the saved item', async () => {
   const originalFetch = global.fetch;
   const fetchMock = jest.fn().mockResolvedValue({

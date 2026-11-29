@@ -1,16 +1,18 @@
 import { createHash, randomUUID } from 'crypto';
 import { NextRequest, NextResponse, after } from 'next/server';
 import sharp from 'sharp';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
+import { places, sourcesToPlaces } from '@/db/schema';
 import { sourcesCurrentSchema } from '@/db/schema/sources-current';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { forUser } from '@/lib/tenant-db';
 import { parseSocialLink } from '@/lib/link-import/url';
+import { withoutCountryHashtags } from '@/lib/link-import/extraction-context';
 import { isLinkDetails, isLinkProviderResult } from '@/lib/link-import/details';
 import { tiktokReaderMessage } from '@/lib/inbox-link-items';
 import { tiktokPageProvider, isTikTokImageCdnUrl } from '@/lib/link-import/providers/tiktok-page';
 import { TIKTOK_REQUEST_TIMEOUT_MS, TIKTOK_USER_AGENT } from '@/lib/link-import/tiktok-http';
-import { isTikTokPhotoImportStale } from '@/lib/link-import/tiktok-photo-import';
+import { isLinkPlaceSetPending, isTikTokPhotoImportStale } from '@/lib/link-import/tiktok-photo-import';
 import { dispatchProcessors } from '@/lib/mass-upload/dispatch';
 import { extensionForMimeType } from '@/lib/image-upload';
 import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
@@ -58,7 +60,7 @@ interface ImportedImage {
 
 type Claim =
   | { status: 'claimed'; source: typeof sourcesCurrentSchema.$inferSelect }
-  | { status: 'missing' | 'not-photo' | 'busy' }
+  | { status: 'missing' | 'not-photo' | 'busy' | 'reading' }
   | { status: 'imported'; sourceIds: string[]; count: number };
 
 /** Both post forms can carry a carousel: TikTok serves photo posts under /video/. */
@@ -190,6 +192,12 @@ async function claimImport(userId: string, sourceId: string): Promise<Claim> {
     if (prior?.status === 'imported') {
       return { status: 'imported', sourceIds: prior.sourceIds ?? [], count: prior.count ?? 0 };
     }
+    // The post's own places are committed only when its read completes. Import
+    // before that stores an empty known-place set, and the slides mint places
+    // of their own instead of attaching to the post's.
+    if (isLinkPlaceSetPending(source.processingStatus)) {
+      return { status: 'reading' };
+    }
     if (prior?.status === 'importing' && !isTikTokPhotoImportStale(prior.requestedAt, Date.now())) {
       return { status: 'busy' };
     }
@@ -235,6 +243,9 @@ export async function POST(
     if (claim.status === 'missing') return NextResponse.json({ error: 'Not found' }, { status: 404 });
     if (claim.status === 'not-photo') return NextResponse.json({ error: NO_CAROUSEL_MESSAGE }, { status: 400 });
     if (claim.status === 'busy') return NextResponse.json({ error: 'Photo import is already running.' }, { status: 409 });
+    if (claim.status === 'reading') {
+      return NextResponse.json({ error: 'Still reading this post. Try importing photos again in a moment.' }, { status: 409 });
+    }
     if (claim.status === 'imported') {
       return NextResponse.json({ imported: claim.count, sourceIds: claim.sourceIds, alreadyImported: true });
     }
@@ -283,6 +294,31 @@ export async function POST(
     const handle = (details.authorHandle ?? parsed.link.handle ?? storedLink?.handle ?? '').replace(/^@/, '');
     if (!handle) throw new PhotoImportError('TikTok creator handle is missing', 502);
     const postUrl = storedLink?.canonicalUrl ?? parsed.link.canonicalUrl;
+    const tdb = forUser(user.id);
+    const parentEdges = await tdb.selectFieldsVia(
+      sourcesToPlaces,
+      { placeId: sourcesToPlaces.placeId },
+      eq(sourcesToPlaces.sourceId, requestedSourceId),
+    );
+    const knownPlaceIds: string[] = Array.from(new Set<string>(parentEdges.map((edge) => edge.placeId)));
+    const knownPlaces = knownPlaceIds.length > 0
+      ? await tdb.selectFields(places, {
+          id: places.id,
+          name: places.name,
+          city: places.city,
+          country: places.country,
+        }, inArray(places.id, knownPlaceIds))
+      : [];
+    const photoCaption = withoutCountryHashtags(details.caption);
+    const photoContext = [
+      photoCaption ? `TikTok post caption: ${photoCaption}` : '',
+      details.placeName ? `TikTok tagged place: ${details.placeName}` : '',
+      details.placeAddress ? `TikTok tagged place address: ${details.placeAddress}` : '',
+      details.placeCity ? `TikTok tagged place city: ${details.placeCity}` : '',
+      knownPlaces.length > 0
+        ? `Places already identified from this post: ${knownPlaces.map((place) => [place.name, place.city, place.country].filter(Boolean).join(', ')).join('; ')}`
+        : '',
+    ].filter(Boolean).join('\n').slice(0, 8_000);
     const ids = images.map(() => `src_${randomUUID()}`);
     await reserveSpend('blob-bytes', user.id, totalBytes);
     const rows: Array<Omit<typeof sourcesCurrentSchema.$inferInsert, 'userId'>> = [];
@@ -335,6 +371,8 @@ export async function POST(
             postUrl,
             handle,
             index,
+            context: photoContext,
+            knownPlaceIds,
           },
         },
         createdAt,
@@ -349,7 +387,6 @@ export async function POST(
       });
     }
 
-    const tdb = forUser(user.id);
     await tdb.transaction(async (tx) => {
       const [currentParent] = await tx.select(sourcesCurrentSchema, eq(sourcesCurrentSchema.id, requestedSourceId)).limit(1);
       if (!currentParent?.meta?.link) throw new PhotoImportError('Inbox link was removed during photo import', 502);

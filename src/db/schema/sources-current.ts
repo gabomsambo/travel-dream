@@ -45,6 +45,8 @@ export const sourcesCurrentSchema = sqliteTable('sources', {
       postUrl: string;
       handle: string;
       index: number;
+      context?: string;
+      knownPlaceIds?: string[];
     };
     uploadInfo?: {
       sessionId?: string;

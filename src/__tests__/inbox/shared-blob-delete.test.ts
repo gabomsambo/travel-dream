@@ -71,6 +71,18 @@ async function insertImportedPhotoSource(id: string, userId: string, uri: string
   });
 }
 
+async function insertLinkSource(id: string, userId: string, uri: string) {
+  const { client } = require('@/db') as {
+    client: { execute: (q: { sql: string; args: unknown[] }) => Promise<unknown> };
+  };
+  const now = new Date().toISOString();
+  await client.execute({
+    sql: `INSERT INTO sources (id, user_id, type, uri, processing_status, meta, created_at, updated_at)
+          VALUES (?,?,?,?,?,?,?,?)`,
+    args: [id, userId, 'url', uri, 'done', JSON.stringify({ platform: 'tiktok' }), now, now],
+  });
+}
+
 async function insertPlaceAttachment(
   id: string,
   placeId: string,
@@ -134,6 +146,16 @@ describe('shared blob cleanup on delete', () => {
       if (priorToken === undefined) delete process.env.TIKTOK_PRIVATE_BLOB_READ_WRITE_TOKEN;
       else process.env.TIKTOK_PRIVATE_BLOB_READ_WRITE_TOKEN = priorToken;
     }
+  });
+
+  it('does not try to delete the page URL of a removed link source', async () => {
+    const pageUrl = 'https://www.tiktok.com/@alicecreator/video/7694185850497666335';
+    await insertLinkSource('src_link', ALICE.id, pageUrl);
+
+    await deleteSource('src_link', ALICE.id);
+
+    expect(mockDel).not.toHaveBeenCalled();
+    expect(await readCell('SELECT id FROM sources WHERE id = ?', ['src_link'])).toBeUndefined();
   });
 
   it('keeps the blob when deleting an attachment still used by a screenshot source', async () => {

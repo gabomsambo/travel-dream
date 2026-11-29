@@ -124,6 +124,13 @@ describe('GeminiExtractionService', () => {
     expect(result.places[0].confidence).toBe(0.5);
   });
 
+  it('reads a TikTok carousel slide with its caption and tagged place context', async () => {
+    mockGenerateContent.mockResolvedValue(createGeminiResponse([]));
+    await service.extractFromImage(pngBuffer, 'slide-1.jpg', 'user-a', 'Caption: Ajuda Botanical Garden; tagged place: Ajuda Garden');
+    const request = mockGenerateContent.mock.calls[0][0] as { contents: Array<{ parts: Array<{ text?: string }> }> };
+    expect(request.contents[0].parts[0].text).toContain('Ajuda Botanical Garden');
+  });
+
   it('extracts only explicit place names from saved text context', async () => {
     mockGenerateContent.mockResolvedValue(createGeminiResponse([validPlace]));
     const result = await service.extractFromText(

@@ -20,6 +20,7 @@ jest.mock('@/lib/db-mutations', () => ({
 }));
 jest.mock('@/lib/db-queries', () => ({
   getQueueDepth: jest.fn(),
+  getSourceById: jest.fn(),
 }));
 jest.mock('@/lib/spend-guard', () => ({
   reserveSpend: jest.fn().mockResolvedValue(undefined),
@@ -86,7 +87,7 @@ import {
   reclaimExpiredSourceLeases,
   createPlacesFromPipeline,
 } from '@/lib/db-mutations';
-import { getQueueDepth } from '@/lib/db-queries';
+import { getQueueDepth, getSourceById } from '@/lib/db-queries';
 import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
 import { createMockSource, createMockExtractionResult, createMockPipelinePlace } from '../helpers/mass-upload-helpers';
 
@@ -141,6 +142,7 @@ const mockInterruption = recordSourceInterruption as jest.Mock;
 const mockReclaim = reclaimExpiredSourceLeases as jest.Mock;
 const mockCreatePlaces = createPlacesFromPipeline as jest.Mock;
 const mockQueueDepth = getQueueDepth as jest.Mock;
+const mockGetSourceById = getSourceById as jest.Mock;
 
 /** Hand out the given sources, then report an empty queue. */
 function queueOf(...sources: unknown[]) {
@@ -164,6 +166,7 @@ describe('processQueue', () => {
     jest.clearAllMocks();
     mockReclaim.mockResolvedValue({ requeued: 0, stalled: 0, ids: [] });
     mockQueueDepth.mockResolvedValue(0);
+    mockGetSourceById.mockResolvedValue(null);
     mockEnriching.mockResolvedValue(true);
     mockCache.mockResolvedValue(true);
     mockComplete.mockResolvedValue(true);
@@ -592,6 +595,84 @@ describe('processQueue', () => {
     expect(result.completed).toBe(1);
   });
 
+  it('creates the fresh TikTok POI even when text extraction misses the tagged hotel', async () => {
+    const sourceLink = {
+      platform: 'tiktok',
+      kind: 'tiktok-video',
+      postId: '7694185850497666335',
+      handle: 'creator',
+      canonicalUrl: 'https://www.tiktok.com/@creator/video/7694185850497666335',
+      needsResolution: false,
+      resolution: { status: 'not-needed' },
+      providers: [{ provider: 'tiktok-page', status: 'empty', reason: 'transient', fetchedAt: '2026-03-01T00:00:00.000Z' }],
+    };
+    const source = createMockSource({
+      type: 'url',
+      uri: 'https://www.tiktok.com/@creator/video/7694185850497666335',
+      ocrText: 'Saved TikTok link',
+      meta: {
+        link: sourceLink,
+      },
+    });
+    const details = {
+      placeName: 'Hyatt Vivid Grand Island resort hotel',
+      placeAddress: 'Blvd. Kukulcan Km.16.5, Cancún, Q.R., Mexico',
+      placeCategory: 'Accommodation',
+      placeCity: 'Cancún',
+    };
+    queueOf(source);
+    (tiktokPageProvider.getDetails as jest.Mock).mockResolvedValue({ details });
+    mockGetSourceById.mockResolvedValue({
+      ...source,
+      meta: { link: { ...sourceLink, details } },
+    });
+    mockExtractFromText.mockResolvedValue({ ...createMockExtractionResult(), places: [] });
+    mockEnrichPlaces.mockImplementation(async (places: Array<Record<string, unknown>>) => places.map((place) => ({
+      ...place, coords: null, address: null, googlePlaceId: null,
+    })));
+
+    const result = await processQueue({ workerId: 'w_tiktok_poi' });
+
+    expect(result.completed).toBe(1);
+    expect(mockCreatePlaces).toHaveBeenCalledWith(
+      [expect.objectContaining({
+        name: 'Hyatt Vivid Grand Island resort hotel',
+        kind: 'hotel',
+        city: 'Cancún',
+        address: details.placeAddress,
+      })],
+      source.id,
+      source.userId,
+    );
+  });
+
+  it('skips Google enrichment for a carousel slide whose post already linked its places', async () => {
+    const source = createMockSource({
+      id: 'src_known_photo',
+      type: 'screenshot',
+      uri: 'https://store.public.blob.vercel-storage.com/carousel-slide.jpg',
+      meta: {
+        uploadInfo: { originalName: 'slide.jpg', mimeType: 'image/jpeg' },
+        tiktokPhotoImport: {
+          postId: '7694185850497666335',
+          postUrl: 'https://www.tiktok.com/@creator/photo/7694185850497666335',
+          handle: 'creator',
+          index: 0,
+          knownPlaceIds: ['plc_known'],
+        },
+      },
+    });
+    queueOf(source);
+    mockCreatePlaces.mockResolvedValue(Object.assign([], { createdCount: 0 }));
+
+    const result = await processQueue({ workerId: 'w_known_photo' });
+
+    expect(mockExtractFromImage).toHaveBeenCalledTimes(1);
+    expect(mockEnrichPlaces).not.toHaveBeenCalled();
+    expect(mockCreatePlaces).toHaveBeenCalledWith([], source.id, source.userId);
+    expect(result.completed).toBe(1);
+  });
+
   it('persists a successful deferred TikTok page read before extraction', async () => {
     const source = createMockSource({
       type: 'url',
@@ -681,7 +762,7 @@ describe('processQueue', () => {
     await processQueue({ workerId: 'w_tiktok_caption' });
 
     expect(mockExtractFromText).toHaveBeenCalledWith(
-      expect.stringContaining('The custard tarts at Manteigaria in Lisbon #lisbon'),
+      expect.stringContaining('The custard tarts at Manteigaria in Lisbon'),
       'tiktok',
       expect.any(String),
     );

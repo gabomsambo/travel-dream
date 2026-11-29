@@ -122,6 +122,47 @@ describe('describeSource', () => {
     expect(d.detail).toEqual(['japan-guide.com', 'May 1, 2024'])
     expect(d.url).toBe('https://www.japan-guide.com/e/e3915.html')
   })
+
+  it('names an imported TikTok photo by its post title, not as a screenshot', () => {
+    const d = describeSource({
+      type: 'screenshot',
+      createdAt: '2024-04-14T09:00:00.000Z',
+      meta: {
+        platform: 'TikTok',
+        title: 'Ajuda garden walk',
+        author: '@alicecreator',
+        filename: '@alicecreator-7694185850497666335-1.jpg',
+        uploadInfo: { originalName: '@alicecreator-7694185850497666335-1.jpg' },
+        tiktokPhotoImport: {
+          postId: '7694185850497666335',
+          postUrl: 'https://www.tiktok.com/@alicecreator/photo/7694185850497666335',
+          handle: 'alicecreator',
+          index: 0,
+          knownPlaceIds: ['plc_post_garden'],
+        },
+      },
+    })
+    expect(d.title).toBe('Ajuda garden walk')
+    expect(d.detail).toEqual(['@alicecreator', 'Apr 14, 2024'])
+  })
+
+  it('calls an untitled imported TikTok photo a photo, not a screenshot', () => {
+    const d = describeSource({
+      type: 'screenshot',
+      createdAt: '2024-04-14T09:00:00.000Z',
+      meta: {
+        platform: 'TikTok',
+        tiktokPhotoImport: {
+          postId: '7694185850497666335',
+          postUrl: 'https://www.tiktok.com/@alicecreator/photo/7694185850497666335',
+          handle: 'alicecreator',
+          index: 0,
+        },
+      },
+    })
+    expect(d.title).toBe('TikTok photo')
+    expect(d.detail).toEqual(['Apr 14, 2024'])
+  })
 })
 
 describe('confidenceLabel', () => {

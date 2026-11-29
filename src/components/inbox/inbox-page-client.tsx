@@ -36,9 +36,13 @@ export function InboxPageClient({
   shareNotice?: ShareNotice
 }) {
   const nowMs = useSyncExternalStore(subscribe, browserNow, () => null)
+  const linkPlaceIds = linkItems.flatMap((item) =>
+    item.places.filter((place) => place.status === 'inbox').map((place) => place.id),
+  )
+  const reviewPlaceIds = Array.from(new Set([...toReviewPlaceIds, ...linkPlaceIds]))
   const model = buildInboxScreen({
     uploads,
-    toReviewPlaceIds,
+    toReviewPlaceIds: reviewPlaceIds,
     addedAnotherWay,
     now: nowMs === null ? null : new Date(nowMs),
     uploadId,

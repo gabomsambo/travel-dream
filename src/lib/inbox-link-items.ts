@@ -26,6 +26,13 @@ export interface InboxLinkItem {
   /** When the current import was requested; lets the Inbox offer a retry once an `importing` one has gone stale. */
   photoImportRequestedAt?: string | null;
   photoImportCount?: number;
+  photoReadCompleted: number;
+  photoReadFailed: number;
+  photoReadTotal: number;
+  photoImportRemoved: boolean;
+  photoSourceIds: string[];
+  libraryPlaces: Array<{ id: string; name: string }>;
+  removedPlaceCount: number;
   places: Array<{ id: string; name: string; status: string }>;
 }
 
@@ -74,6 +81,15 @@ export async function getInboxLinkItems(userId: string): Promise<InboxLinkItem[]
     sourcePlaces.set(edge.sourceId, list);
   }
 
+  const importedPhotoIds = Array.from(new Set(sources.flatMap((source) => source.meta?.link?.tiktokPhotoImport?.sourceIds ?? [])));
+  const importedPhotos = importedPhotoIds.length > 0
+    ? await tdb.selectFields(sourcesCurrentSchema, {
+        id: sourcesCurrentSchema.id,
+        processingStatus: sourcesCurrentSchema.processingStatus,
+      }, inArray(sourcesCurrentSchema.id, importedPhotoIds))
+    : [];
+  const photoStatus = new Map(importedPhotos.map((photo) => [photo.id, photo.processingStatus ?? 'pending']));
+
   return sources.flatMap((source) => {
     const link = source.meta?.link;
     if (!link || (link.platform !== 'tiktok' && link.platform !== 'instagram')) return [];
@@ -83,6 +99,14 @@ export async function getInboxLinkItems(userId: string): Promise<InboxLinkItem[]
     const author = details?.author ?? source.meta?.author ?? null;
     const pageProvider = link.providers.find((provider) => provider.provider === 'tiktok-page');
     const importState = link.tiktokPhotoImport;
+    const photoSourceIds = importState?.sourceIds ?? [];
+    const existingPhotoSourceIds = photoSourceIds.filter((id) => photoStatus.has(id));
+    const linkedPlaces = sourcePlaces.get(source.id) ?? [];
+    const recordedPlaceIds = new Set([
+      ...(source.meta?.massUpload?.outcome?.created ?? []),
+      ...(source.meta?.massUpload?.outcome?.linked ?? []).map((place) => place.placeId),
+    ]);
+    const livePlaceIds = new Set(linkedPlaces.map((place) => place.id));
     const hasHelpfulContext = Boolean(
       link.captionText?.trim() || details?.caption?.trim() || title?.trim() || placeName?.trim()
     );
@@ -104,8 +128,15 @@ export async function getInboxLinkItems(userId: string): Promise<InboxLinkItem[]
       contentKind: details?.contentKind ?? null,
       photoImportStatus: importState?.status ?? null,
       photoImportRequestedAt: importState?.requestedAt ?? null,
-      photoImportCount: importState?.count ?? 0,
-      places: sourcePlaces.get(source.id) ?? [],
+      photoImportCount: photoSourceIds.length > 0 ? existingPhotoSourceIds.length : importState?.count ?? 0,
+      photoReadCompleted: existingPhotoSourceIds.filter((id) => photoStatus.get(id) === 'completed').length,
+      photoReadFailed: existingPhotoSourceIds.filter((id) => photoStatus.get(id) === 'failed').length,
+      photoReadTotal: existingPhotoSourceIds.length,
+      photoImportRemoved: Boolean(photoSourceIds.length > 0 && existingPhotoSourceIds.length === 0),
+      photoSourceIds: existingPhotoSourceIds,
+      libraryPlaces: linkedPlaces.filter((place) => place.status === 'library'),
+      removedPlaceCount: Array.from(recordedPlaceIds).filter((id) => !livePlaceIds.has(id)).length,
+      places: linkedPlaces,
     }];
   });
 }

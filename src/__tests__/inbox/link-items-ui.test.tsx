@@ -86,7 +86,7 @@ it('shows the Instagram caption fallback once the read is blocked', () => {
   render(<InboxScreen model={model} linkItems={[instagram]} />);
 
   expect(screen.getByText("Couldn't read Instagram, paste the caption.")).toBeInTheDocument();
-  expect(screen.getByText('Paste the caption or add photos from your gallery to help find places.')).toBeInTheDocument();
+  expect(screen.getByText('Add a caption or photos from your gallery to help find places.')).toBeInTheDocument();
 });
 
 it('offers the photo import for a post the reader detected as a carousel', () => {

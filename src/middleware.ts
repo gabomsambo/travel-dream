@@ -7,8 +7,9 @@ import {
   getRouteTier,
   rateLimitResponse,
 } from '@/lib/rate-limit';
-import { isBotIdProxyPath, isPublicPath, isStaticAssetPath } from '@/lib/middleware-paths';
+import { isBotIdProxyPath, isCronSecretPath, isPublicPath, isStaticAssetPath } from '@/lib/middleware-paths';
 import { checkAuthRequestLimit, getAuthAction } from '@/lib/auth-request-limiter';
+import { crossOriginApiRejection } from '@/lib/origin-check';
 
 // Build a middleware-only NextAuth instance from the edge-safe config. Importing
 // `auth` from '@/lib/auth' instead would pull Drizzle, libSQL and bcrypt into the
@@ -24,16 +25,17 @@ export default auth(async (req) => {
   // the same check used by getCurrentUser() in lib/auth-helpers.
   const isLoggedIn = !!req.auth?.user?.id;
 
+  // Defence in depth on top of SameSite=Lax. Browsers attach Origin on
+  // cross-site writes; a foreign one is rejected before rate limiting so a
+  // Redis outage cannot fail this check open. Exemptions live in origin-check.
+  const crossOrigin = crossOriginApiRejection(req);
+  if (crossOrigin) return crossOrigin;
+
   // System endpoints handle their own auth via the CRON_SECRET header — bypass
   // both the NextAuth session check AND rate limiting (system-to-system calls).
   // /process is the worker the upload trigger and the cron fan out to; without
   // this it is redirected to /login and no processing ever starts.
-  if (
-    pathname.startsWith('/api/mass-upload/cron') ||
-    pathname.startsWith('/api/mass-upload/process') ||
-    pathname === '/api/tiktok/diagnostic' ||
-    pathname === '/api/instagram/diagnostic'
-  ) {
+  if (isCronSecretPath(pathname)) {
     return NextResponse.next();
   }
 

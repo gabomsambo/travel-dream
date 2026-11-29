@@ -15,7 +15,7 @@ jest.mock('@/lib/db-utils', () => ({
 
 import { NextRequest } from 'next/server';
 import { batchCreatePlaces } from '@/lib/db-mutations';
-import { validateRows } from '@/lib/import-service';
+import { validateRows, preparePlacesForImport } from '@/lib/import-service';
 import { POST } from '../route';
 
 function request(body: unknown): NextRequest {
@@ -49,5 +49,23 @@ describe('POST /api/import/execute input and error handling', () => {
     const body = await response.json();
     expect(body).toMatchObject({ message: 'Request failed' });
     expect(JSON.stringify(body)).not.toContain('SQLITE_ERROR');
+  });
+
+  it('does not return driver errors for individual failed rows', async () => {
+    (validateRows as jest.Mock).mockReturnValueOnce({ valid: [{}], invalid: [] });
+    (preparePlacesForImport as jest.Mock).mockReturnValueOnce([
+      { data: {}, rowNumber: 2, toLibrary: false },
+    ]);
+    (batchCreatePlaces as jest.Mock).mockResolvedValueOnce({
+      success: [],
+      failed: [{ index: 0, error: 'SQLITE_CONSTRAINT: UNIQUE constraint failed: places.id' }],
+    });
+
+    const response = await POST(request(validBody));
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(JSON.stringify(body)).not.toContain('SQLITE_CONSTRAINT');
+    expect(body.result.errors).toEqual([{ row: 2, error: 'Could not import this row' }]);
   });
 });

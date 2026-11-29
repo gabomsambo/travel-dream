@@ -29,12 +29,12 @@ export const runtime = 'nodejs';
 // Same budget as POST /api/inbox/links: saving may read a TikTok or Instagram page once.
 export const maxDuration = 60;
 
-const field = z.string().max(500).max(8_000).optional().nullable();
+const field = z.string().max(8_000).optional().nullable();
 const ShareLinkSchema = z.object({
   url: field,
   text: field,
   title: field,
-  caption: z.string().max(500).max(8_000).optional(),
+  caption: z.string().max(8_000).optional(),
 });
 
 function reply(status: number, body: Record<string, unknown>) {

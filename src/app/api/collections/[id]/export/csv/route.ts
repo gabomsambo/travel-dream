@@ -1,14 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCollectionById, getPlacesInCollection } from '@/lib/db-queries';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
-
-function escapeCSV(value: string | null | undefined): string {
-  const str = value || '';
-  if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
+import { escapeCSV } from '@/lib/export-utils';
 
 export async function GET(
   request: NextRequest,

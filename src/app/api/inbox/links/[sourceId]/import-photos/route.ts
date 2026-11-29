@@ -422,7 +422,7 @@ export async function POST(
     }
     if (error instanceof PhotoImportError) {
       console.warn('[TikTok Photo Import] Failed:', error.message);
-      return NextResponse.json({ error: 'Request failed' }, { status: error.status });
+      return NextResponse.json({ error: error.message }, { status: error.status });
     }
     console.error('[TikTok Photo Import] Unexpected failure');
     return NextResponse.json({ error: GENERIC_FAILURE_MESSAGE }, { status: 502 });

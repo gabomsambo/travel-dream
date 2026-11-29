@@ -15,7 +15,10 @@ const MAX_LIST_ITEM_LENGTH = 120;
 const MAX_NAME_LENGTH = 200;
 const MAX_RESPONSE_PLACES = 100;
 const GeminiResponseSchema = z.object({
-  places: z.array(z.unknown()).max(MAX_RESPONSE_PLACES),
+  places: z.preprocess(
+    (value) => (Array.isArray(value) ? value : []),
+    z.array(z.unknown()).max(MAX_RESPONSE_PLACES)
+  ),
   imageContext: z.unknown().optional(),
 });
 

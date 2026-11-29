@@ -7,7 +7,7 @@ import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 
 const UpdateCollectionSchema = z.object({
   name: z.string().max(500).min(1, 'Name is required').max(200, 'Name must be less than 200 characters').optional(),
-  description: z.string().max(500).max(1000, 'Description must be less than 1000 characters').nullable().optional(),
+  description: z.string().max(1000, 'Description must be less than 1000 characters').nullable().optional(),
   filters: z.object({
     city: z.string().max(500).optional(),
     country: z.string().max(500).optional(),

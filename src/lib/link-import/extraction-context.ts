@@ -8,8 +8,11 @@ export function extractionContext(
   caption: string | undefined,
   details: LinkDetails | undefined,
 ): string {
-  const pastedCaption = caption?.trim();
-  const postCaption = details?.caption?.trim();
+  // Hashtags are discovery metadata, not named place evidence. Remove them
+  // from both page and pasted captions so #mexico cannot resolve to Mexico City.
+  const withoutHashtags = (value: string | undefined) => value?.replace(/#[\p{L}\p{N}_]+/gu, '').replace(/\s+/g, ' ').trim();
+  const pastedCaption = withoutHashtags(caption);
+  const postCaption = withoutHashtags(details?.caption);
   const lines = [
     `Social link: ${link.canonicalUrl}`,
     `Platform: ${link.platform}; content type: ${link.kind}`,
@@ -22,7 +25,6 @@ export function extractionContext(
     details?.authorHandle && details.authorHandle !== link.handle ? `Creator handle: @${details.authorHandle}` : '',
     details?.author && details.author !== `@${link.handle}` ? `Creator: ${details.author}` : '',
     details?.title ? `Post title: ${details.title}` : '',
-    details?.hashtags?.length ? `Hashtags: ${details.hashtags.map((tag) => `#${tag}`).join(' ')}` : '',
     postCaption && postCaption !== pastedCaption ? `Post caption:\n${postCaption}` : '',
     pastedCaption ? `Pasted caption:\n${pastedCaption}` : '',
   ].filter(Boolean);

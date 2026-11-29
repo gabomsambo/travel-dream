@@ -17,11 +17,11 @@ import { checkRateLimit, getClientIdentifier } from '@/lib/rate-limit';
  * POSTs here and the browser lands on the link in the Inbox.
  *
  * A GET that writes is what the share-target spec asks for, so it saves
- * straight away only for a navigation the browser itself started
- * (`Sec-Fetch-Site: none`, which is what a share-sheet launch sends). Every
- * other GET — same-origin (including the return from /login), same-site,
- * cross-site, or one with no fetch metadata — gets the confirm page instead.
- * The confirm page's POST saves only when it is signed in and same-origin.
+ * straight away for a browser-started navigation (`Sec-Fetch-Site: none`) or
+ * for the manifest-marked installed-app document navigation after Fetch
+ * Metadata logs confirm its shape. The marker is public, so cross-site,
+ * same-site and metadata-free requests still get the confirm page. The confirm
+ * page's POST saves only when it is signed in and same-origin.
  */
 
 export const runtime = 'nodejs';
@@ -72,6 +72,12 @@ async function saveAndGo(request: NextRequest, userId: string, sharedUrl: string
 
 export async function GET(request: NextRequest) {
   const params = request.nextUrl.searchParams;
+  const fetchSite = request.headers.get('sec-fetch-site');
+  const fetchMode = request.headers.get('sec-fetch-mode');
+  const fetchUser = request.headers.get('sec-fetch-user');
+  // These low-cardinality browser headers help confirm the installed WebAPK's
+  // navigation shape. Never log the shared URL or user-provided query values.
+  console.info('[Share Target] Fetch Metadata', { site: fetchSite, mode: fetchMode, user: fetchUser });
   const user = await getCurrentUser();
   if (!user) return loginWith(request);
 
@@ -82,7 +88,13 @@ export async function GET(request: NextRequest) {
   });
   if (!sharedUrl) return go(request, inboxWith('missing'));
 
-  if (request.headers.get('sec-fetch-site') !== 'none') return go(request, confirmWith(sharedUrl));
+  // `src=pwa` is public and is not authentication. Keep the Fetch Metadata
+  // boundary: browser-started navigations (`none`) retain the original path;
+  // an installed-app same-origin navigation must also be a document navigate.
+  // Cross-site/same-site and metadata-free GETs still require an explicit tap.
+  const installedAppNavigation = params.get('src') === 'pwa'
+    && (fetchSite === 'none' || (fetchSite === 'same-origin' && fetchMode === 'navigate'));
+  if (!installedAppNavigation) return go(request, confirmWith(sharedUrl));
 
   return saveAndGo(request, user.id, sharedUrl);
 }

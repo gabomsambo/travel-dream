@@ -81,7 +81,7 @@ export function ReviewGroupView({
       </div>
 
       <div className="min-w-0">
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">From one screenshot</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">{first?.evidenceLabel ?? 'From one screenshot'}</p>
         <div className="mt-1 flex flex-wrap items-baseline gap-3">
           <h2 className="font-serif text-4xl font-semibold leading-none tracking-tight">{title}</h2>
           <span className="text-muted-foreground">{countLabel}</span>

@@ -26,6 +26,7 @@ export interface ReviewQueueEntry {
   sourceId: string
   screenshotUrl: string | null
   screenshotName: string | null
+  evidenceLabel?: string
   screenshotCreatedAt: string | null
   uploadLabel: string
   kind: string
@@ -51,6 +52,8 @@ interface QueueSource {
   sessionId: string | null
   /** Place names in Gemini's order. Never the rest of the extraction cache. */
   extractionNames: string[]
+  tiktokPhotoTitle: string | null
+  tiktokPhotoPostUrl: string | null
 }
 
 /** Another place found in the same screenshot, including the one on screen. */
@@ -73,6 +76,7 @@ export interface ReviewScreenshot {
   createdAt: string
   siblings: ReviewScreenshotSibling[]
   softCover: boolean
+  evidenceLabel?: string
 }
 
 /** Relations, the city rail, and the screenshot for the one place on screen. */
@@ -94,6 +98,7 @@ function textOrNull(value: unknown): string | null {
 
 function sourceName(source: QueueSource | null): string | null {
   if (!source) return null
+  if (source.tiktokPhotoPostUrl && source.tiktokPhotoTitle) return source.tiktokPhotoTitle
   return source.originalName ?? source.uploadFilename ?? source.filename ?? null
 }
 
@@ -173,6 +178,8 @@ async function loadReviewEntries(userId: string, uploadSessionId?: string): Prom
         filename: sql<string | null>`json_extract(${sources.meta}, '$.filename')`,
         sessionId: sql<string | null>`json_extract(${sources.meta}, '$.uploadInfo.sessionId')`,
         extractionPlaces: sql<unknown>`json_extract(${sources.meta}, '$.massUpload.extraction.places')`,
+        tiktokPhotoTitle: sql<string | null>`json_extract(${sources.meta}, '$.title')`,
+        tiktokPhotoPostUrl: sql<string | null>`json_extract(${sources.meta}, '$.tiktokPhotoImport.postUrl')`,
       }, inArray(sources.id, sourceIds))
     : []
   const sourcesById = new Map(sourceRows.map((source) => [source.id, {
@@ -185,6 +192,8 @@ async function loadReviewEntries(userId: string, uploadSessionId?: string): Prom
     filename: textOrNull(source.filename),
     sessionId: textOrNull(source.sessionId),
     extractionNames: namesFromPlaces(source.extractionPlaces),
+    tiktokPhotoTitle: textOrNull(source.tiktokPhotoTitle),
+    tiktokPhotoPostUrl: textOrNull(source.tiktokPhotoPostUrl),
   } satisfies QueueSource]))
   const sourcesByPlace = new Map<string, QueueSource[]>()
   for (const link of links) {
@@ -224,6 +233,7 @@ async function loadReviewEntries(userId: string, uploadSessionId?: string): Prom
       extractionIndex: source ? orderBySource.get(source.id)?.get(row.id) ?? null : null,
       screenshotUrl: shotUri,
       screenshotName: shotUri ? name : null,
+      evidenceLabel: source?.tiktokPhotoPostUrl ? 'From this TikTok post' : 'From your screenshot',
       screenshotCreatedAt: shotUri ? (source?.createdAt ?? null) : null,
       uploadLabel: name ?? 'your upload',
       kind: row.kind,
@@ -239,6 +249,7 @@ async function loadReviewEntries(userId: string, uploadSessionId?: string): Prom
     sourceId: draft.sourceId,
     screenshotUrl: draft.screenshotUrl,
     screenshotName: draft.screenshotName,
+    evidenceLabel: draft.evidenceLabel,
     screenshotCreatedAt: draft.screenshotCreatedAt,
     uploadLabel: draft.uploadLabel,
     kind: draft.kind,
@@ -297,6 +308,7 @@ async function loadScreenshot(userId: string, place: PlaceWithRelations): Promis
     createdAt: source.createdAt,
     siblings,
     softCover: isSharedScreenshotCover(place.attachments, url, siblings.length),
+    evidenceLabel: source.meta?.tiktokPhotoImport ? 'From this TikTok post' : 'From one screenshot',
   }
 }
 

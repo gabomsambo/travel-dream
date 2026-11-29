@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { isTikTokPhotoImportStale } from '@/lib/link-import/tiktok-photo-import'
 
@@ -9,16 +9,28 @@ export function TikTokPhotoImportButton({
   status,
   requestedAt = null,
   count = 0,
+  readCompleted = 0,
+  readTotal = 0,
+  removed = false,
 }: {
   sourceId: string
   status: 'importing' | 'imported' | 'failed' | null
   requestedAt?: string | null
   count?: number
+  readCompleted?: number
+  readTotal?: number
+  removed?: boolean
 }) {
   const router = useRouter()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [imported, setImported] = useState<number | null>(status === 'imported' ? count : null)
+
+  useEffect(() => {
+    if (imported === null || readTotal === 0 || readCompleted >= readTotal) return
+    const timer = window.setInterval(() => router.refresh(), 4_000)
+    return () => window.clearInterval(timer)
+  }, [imported, readCompleted, readTotal, router])
 
   async function importPhotos() {
     setPending(true)
@@ -43,10 +55,16 @@ export function TikTokPhotoImportButton({
   const importing = pending || (status === 'importing' && !isTikTokPhotoImportStale(requestedAt, Date.now()))
 
   if (imported !== null) {
+    if (removed) return <p className="mt-3 text-sm text-muted-foreground">Imported photos removed.</p>
+    const total = readTotal || count
+    const reading = total > 0 && readCompleted < total
+    const progress = reading ? Math.min(readCompleted + 1, total) : total
     return (
       <div className="mt-3 space-y-1 text-sm text-muted-foreground">
         <p>{`${imported} ${imported === 1 ? 'photo' : 'photos'} imported and queued to read.`}</p>
-        <p>Each photo is read to find places. A photo is kept only on a place this import creates; a place you already had keeps its own photos.</p>
+        {reading
+          ? <p role="status">Reading photo {progress} of {total}…</p>
+          : <p>Photos read. They are attached to the places found in this TikTok post.</p>}
       </div>
     )
   }

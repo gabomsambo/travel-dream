@@ -16,15 +16,21 @@ const noContextLink: InboxLinkItem = {
   placeName: null,
   hasHelpfulContext: false,
   resolutionStatus: 'unresolved',
+  photoReadCompleted: 0,
+  photoReadTotal: 0,
+  photoImportRemoved: false,
+  photoSourceIds: [],
+  libraryPlaces: [],
+  removedPlaceCount: 0,
   places: [],
 };
 
-it('shows a TikTok label and explains that adding a caption or photos can help', () => {
+it('shows a TikTok label and updated caption guidance', () => {
   const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
   render(<InboxScreen model={model} linkItems={[noContextLink]} />);
 
   expect(screen.getByText('TikTok · shared link')).toBeInTheDocument();
-  expect(screen.getByText('Paste the caption or add photos from your gallery to help find places.')).toBeInTheDocument();
+  expect(screen.getByText('We read TikTok captions automatically. Add photos from your gallery if they show more places.')).toBeInTheDocument();
   expect(screen.getByText('This short link could not be expanded, but it is saved.')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Open link' })).toHaveAttribute('href', noContextLink.url);
   expect(screen.getByRole('button', { name: 'Save a link' })).toBeInTheDocument();
@@ -42,6 +48,25 @@ it('offers the photo import for a post the reader detected as a carousel', () =>
   render(<InboxScreen model={model} linkItems={[carousel]} />);
 
   expect(screen.getByRole('button', { name: 'Import photos to find places' })).toBeInTheDocument();
+});
+
+it('shows existing Library places linked from a saved social link', () => {
+  const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
+  const linked: InboxLinkItem = {
+    ...noContextLink,
+    title: 'Cancún hotel video',
+    places: [{ id: 'inbox-place', name: 'Cancún', status: 'inbox' }],
+    libraryPlaces: [{ id: 'library-place', name: 'Mexico City' }],
+  };
+  render(<InboxScreen model={model} linkItems={[linked]} />);
+  expect(screen.getByText(/Also linked to 1 place already in your Library: Mexico City/)).toBeInTheDocument();
+});
+
+it('distinguishes removed places from places that were never found', () => {
+  const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
+  render(<InboxScreen model={model} linkItems={[{ ...noContextLink, removedPlaceCount: 2 }]} />);
+  expect(screen.getByText('2 places were removed.')).toBeInTheDocument();
+  expect(screen.queryByText('No places found yet.')).not.toBeInTheDocument();
 });
 
 it('hides the photo import for a post that is not a carousel', () => {
@@ -82,7 +107,7 @@ it('keeps the photo import disabled only while an import is recent enough to sti
   expect(screen.getByRole('button', { name: 'Import photos to find places' })).toBeEnabled();
 });
 
-it('says the imported photos are read to find places and that a photo is kept only on a place the import creates', () => {
+it('shows carousel photo reading progress and removal controls', () => {
   const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
   const carousel: InboxLinkItem = {
     ...noContextLink,
@@ -95,18 +120,32 @@ it('says the imported photos are read to find places and that a photo is kept on
       model={model}
       linkItems={[
         { ...carousel, id: 'src_link_offered' },
-        { ...carousel, id: 'src_link_done', photoImportStatus: 'imported', photoImportCount: 3 },
+        { ...carousel, id: 'src_link_done', photoImportStatus: 'imported', photoImportCount: 3, photoSourceIds: ['photo-1', 'photo-2', 'photo-3'] },
       ]}
     />,
   );
 
   expect(screen.getByRole('button', { name: 'Import photos to find places' })).toBeInTheDocument();
   expect(screen.getByText('3 photos imported and queued to read.')).toBeInTheDocument();
-  expect(
-    screen.getByText(
-      'Each photo is read to find places. A photo is kept only on a place this import creates; a place you already had keeps its own photos.',
-    ),
-  ).toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('Reading photo 1 of 3');
+  expect(screen.getByRole('button', { name: 'Remove link and imported photos' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Remove imported photos' })).toBeInTheDocument();
+});
+
+it('reports when imported photos were removed from the saved link', () => {
+  const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
+  const carousel: InboxLinkItem = {
+    ...noContextLink,
+    kind: 'tiktok-video',
+    contentKind: 'photo',
+    resolutionStatus: 'not-needed',
+    photoImportStatus: 'imported',
+    photoImportRemoved: true,
+    photoImportCount: 0,
+  };
+  render(<InboxScreen model={model} linkItems={[carousel]} />);
+  expect(screen.getByText('Imported photos removed.')).toBeInTheDocument();
+  expect(screen.queryByText('0 photos imported and queued to read.')).not.toBeInTheDocument();
 });
 
 it('highlights the link that was just shared and says it was saved', () => {

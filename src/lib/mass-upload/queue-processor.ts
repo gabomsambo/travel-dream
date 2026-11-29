@@ -15,12 +15,13 @@ import {
   reclaimExpiredSourceLeases,
   createPlacesFromPipeline,
 } from '@/lib/db-mutations';
-import { getQueueDepth } from '@/lib/db-queries';
+import { getQueueDepth, getSourceById } from '@/lib/db-queries';
 import { getGeminiExtractionService } from './gemini-extraction-service';
 import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
 import { getGooglePlacesEnrichmentService, GooglePlacesUnavailableError } from './google-places-enrichment';
 import { QUEUE_CONFIG } from './queue-config';
 import { extractionContext } from '@/lib/link-import/extraction-context';
+import { withTikTokTaggedPlace } from '@/lib/link-import/tiktok-place';
 import { isLinkDetails, isLinkProviderResult } from '@/lib/link-import/details';
 import { tiktokPageProvider } from '@/lib/link-import/providers/tiktok-page';
 import { isAllowedBlobUrl } from '@/lib/blob-url';
@@ -433,7 +434,7 @@ async function runPipeline(
     throw new Error('No userId on source');
   }
 
-  const meta = (source.meta ?? {}) as NonNullable<Source['meta']>;
+  let meta = (source.meta ?? {}) as NonNullable<Source['meta']>;
   const cached = meta.massUpload ?? {};
   let extraction = cached.extraction as GeminiExtractionResult | undefined;
   let thumbnailUrl = cached.thumbnailUrl;
@@ -446,9 +447,14 @@ async function runPipeline(
       // Keep the same paid-work salvage and lease cache used by screenshot OCR.
       inFlight.extraction = { promise: pending };
       extraction = await withAbort(pending, signal);
+      extraction = withTikTokTaggedPlace(extraction, meta.link?.platform === 'tiktok' ? meta.link.details : undefined);
       inFlight.extraction = undefined;
       await cacheSourceProcessingWork(source.id, leaseId, { extraction });
     }
+    // The page read may have just stored the TikTok POI on the source. Refresh
+    // this scoped row before applying deterministic tagged-place handling.
+    const refreshed = await getSourceById(source.id, source.userId);
+    if (refreshed?.meta) meta = refreshed.meta as NonNullable<Source['meta']>;
   } else if (!extraction || !thumbnailUrl) {
     const buffer = await downloadScreenshot(source.uri, signal);
 
@@ -457,7 +463,12 @@ async function runPipeline(
     if (!extraction) {
       signal.throwIfAborted();
       const fileName = meta.uploadInfo?.originalName || source.id;
-      const pending = getGeminiExtractionService().extractFromImage(buffer, fileName, source.userId);
+      const pending = getGeminiExtractionService().extractFromImage(
+        buffer,
+        fileName,
+        source.userId,
+        meta.tiktokPhotoImport?.context,
+      );
       // Published while the call is outstanding: if the watchdog fires now, the
       // caller gets a short grace to keep what Gemini was already paid for.
       inFlight.extraction = { promise: pending, thumbnailUrl };
@@ -471,6 +482,10 @@ async function runPipeline(
     }
   }
 
+  // Older cached extractions predate deterministic POI handling. Apply this
+  // even to cached results so a retry also preserves the tag.
+  extraction = withTikTokTaggedPlace(extraction, meta.link?.platform === 'tiktok' ? meta.link.details : undefined);
+
   if (!(await markSourceEnriching(source.id, leaseId))) {
     throw new ProcessingInterrupted('Lease lost before enrichment', 'watchdog');
   }
@@ -482,7 +497,24 @@ async function runPipeline(
     signal
   );
 
-  if (enrichedPlaces.length === 0) return 0;
+  const tagged = meta.link?.details;
+  if (tagged?.placeName) {
+    const taggedName = tagged.placeName.trim().toLocaleLowerCase();
+    let poi = enrichedPlaces.find((place) => place.name.trim().toLocaleLowerCase() === taggedName);
+    if (!poi) {
+      const candidate = extraction?.places.find((place) => place.name.trim().toLocaleLowerCase() === taggedName);
+      if (candidate) {
+        poi = { ...candidate, coords: null, googlePlaceId: null, address: tagged.placeAddress ?? null };
+        enrichedPlaces.push(poi);
+      }
+    }
+    if (poi) {
+      if (tagged.placeAddress) poi.address = tagged.placeAddress;
+      if (tagged.placeCity) poi.city = tagged.placeCity;
+    }
+  }
+
+  if (enrichedPlaces.length === 0 && !(meta.tiktokPhotoImport?.knownPlaceIds?.length)) return 0;
 
   signal.throwIfAborted();
   const created = await createPlacesFromPipeline(enrichedPlaces, source.id, source.userId);

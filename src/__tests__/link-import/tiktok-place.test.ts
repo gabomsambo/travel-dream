@@ -1,0 +1,39 @@
+import { withTikTokTaggedPlace } from '@/lib/link-import/tiktok-place'
+import type { GeminiExtractionResult } from '@/types/extraction-pipeline'
+
+const emptyExtraction: GeminiExtractionResult = {
+  places: [],
+  imageContext: null,
+  rawResponse: '{}',
+  extractionTimeMs: 1,
+}
+
+it('preserves a TikTok tagged hotel even when the text extractor misses it', () => {
+  const result = withTikTokTaggedPlace(emptyExtraction, {
+    placeName: 'Hyatt Vivid Grand Island resort hotel',
+    placeAddress: 'Blvd. Kukulcan Km.16.5, Cancún, Q.R., Mexico',
+    placeCategory: 'Accommodation',
+    placeCity: 'Cancún',
+  })
+
+  expect(result?.places).toHaveLength(1)
+  expect(result?.places[0]).toMatchObject({
+    name: 'Hyatt Vivid Grand Island resort hotel',
+    kind: 'hotel',
+    city: 'Cancún',
+    description: null,
+    confidence: 1,
+  })
+})
+
+it('does not add a duplicate when extraction already found the tagged place', () => {
+  const extraction = {
+    ...emptyExtraction,
+    places: [{
+      name: 'Hyatt Vivid Grand Island resort hotel', kind: 'hotel' as const, city: 'Cancún', country: null,
+      admin: null, description: null, tags: null, vibes: null, confidence: 0.8, price_level: null,
+      best_time: null, activities: null, cuisine: null, amenities: null, practicalInfo: null, recommendedBy: null,
+    }],
+  }
+  expect(withTikTokTaggedPlace(extraction, { placeName: 'Hyatt Vivid Grand Island resort hotel' })?.places).toHaveLength(1)
+})

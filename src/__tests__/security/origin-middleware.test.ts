@@ -98,14 +98,17 @@ jest.mock('next/server', () => {
 import { NextRequest } from 'next/server';
 import middleware from '@/middleware';
 
+// NODE_ENV is typed read-only by @types/node; the tests still need to drive it.
+const mutableEnv = process.env as Record<string, string | undefined>;
+
 const ORIGINAL_VERCEL_ENV = process.env.VERCEL_ENV;
 const ORIGINAL_NODE_ENV = process.env.NODE_ENV;
 
 afterEach(() => {
-  if (ORIGINAL_VERCEL_ENV === undefined) delete process.env.VERCEL_ENV;
-  else process.env.VERCEL_ENV = ORIGINAL_VERCEL_ENV;
-  if (ORIGINAL_NODE_ENV === undefined) delete process.env.NODE_ENV;
-  else process.env.NODE_ENV = ORIGINAL_NODE_ENV;
+  if (ORIGINAL_VERCEL_ENV === undefined) delete mutableEnv.VERCEL_ENV;
+  else mutableEnv.VERCEL_ENV = ORIGINAL_VERCEL_ENV;
+  if (ORIGINAL_NODE_ENV === undefined) delete mutableEnv.NODE_ENV;
+  else mutableEnv.NODE_ENV = ORIGINAL_NODE_ENV;
 });
 
 const run = middleware as (req: NextRequest) => Promise<Response>;
@@ -153,14 +156,14 @@ describe('middleware Origin check', () => {
   });
 
   it('rejects a loopback Origin unless NODE_ENV is development', async () => {
-    process.env.NODE_ENV = 'production';
+    mutableEnv.NODE_ENV = 'production';
     expect((await call('POST', '/api/places', 'http://localhost:3000')).status).toBe(403);
 
-    process.env.VERCEL_ENV = 'preview';
+    mutableEnv.VERCEL_ENV = 'preview';
     expect((await call('POST', '/api/places', 'http://localhost:3000')).status).toBe(403);
 
-    delete process.env.VERCEL_ENV;
-    process.env.NODE_ENV = 'development';
+    delete mutableEnv.VERCEL_ENV;
+    mutableEnv.NODE_ENV = 'development';
     expect((await call('POST', '/api/places', 'http://localhost:3000')).status).not.toBe(403);
   });
 });

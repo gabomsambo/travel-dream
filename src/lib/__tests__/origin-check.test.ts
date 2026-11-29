@@ -9,14 +9,17 @@ import {
   isOriginCheckExempt,
 } from '@/lib/origin-check';
 
+// NODE_ENV is typed read-only by @types/node; the tests still need to drive it.
+const mutableEnv = process.env as Record<string, string | undefined>;
+
 const ORIGINAL_VERCEL_ENV = process.env.VERCEL_ENV;
 const ORIGINAL_NODE_ENV = process.env.NODE_ENV;
 
 afterEach(() => {
-  if (ORIGINAL_VERCEL_ENV === undefined) delete process.env.VERCEL_ENV;
-  else process.env.VERCEL_ENV = ORIGINAL_VERCEL_ENV;
-  if (ORIGINAL_NODE_ENV === undefined) delete process.env.NODE_ENV;
-  else process.env.NODE_ENV = ORIGINAL_NODE_ENV;
+  if (ORIGINAL_VERCEL_ENV === undefined) delete mutableEnv.VERCEL_ENV;
+  else mutableEnv.VERCEL_ENV = ORIGINAL_VERCEL_ENV;
+  if (ORIGINAL_NODE_ENV === undefined) delete mutableEnv.NODE_ENV;
+  else mutableEnv.NODE_ENV = ORIGINAL_NODE_ENV;
 });
 
 function request(method: string, pathname: string, origin?: string): NextRequest {
@@ -55,14 +58,14 @@ describe('API Origin check', () => {
   });
 
   it('allows a loopback Origin only when NODE_ENV is development', async () => {
-    process.env.NODE_ENV = 'development';
+    mutableEnv.NODE_ENV = 'development';
     expect(isAllowedApiOrigin('http://localhost:3000')).toBe(true);
     expect(isAllowedApiOrigin('https://localhost:3000')).toBe(true);
     expect(isAllowedApiOrigin('http://127.0.0.1:3000')).toBe(true);
     expect(isAllowedApiOrigin('http://[::1]:3000')).toBe(true);
     expect(await verdict('POST', '/api/blob/upload', 'http://localhost:3000')).toBeNull();
 
-    process.env.NODE_ENV = 'production';
+    mutableEnv.NODE_ENV = 'production';
     expect(isAllowedApiOrigin('http://localhost:3000')).toBe(false);
     expect(isAllowedApiOrigin('https://localhost:3000')).toBe(false);
     expect(isAllowedApiOrigin('http://127.0.0.1:3000')).toBe(false);
@@ -74,7 +77,7 @@ describe('API Origin check', () => {
     expect(isAllowedApiOrigin('http://evil.example')).toBe(false);
 
     // Vercel preview also runs a production build; VERCEL_ENV must not matter.
-    process.env.VERCEL_ENV = 'preview';
+    mutableEnv.VERCEL_ENV = 'preview';
     expect(await verdict('POST', '/api/places', 'http://localhost:3000')).toBe(403);
   });
 

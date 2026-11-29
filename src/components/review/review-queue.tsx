@@ -1049,7 +1049,7 @@ export function ReviewQueue({ entries, postcard, trips, initialPlaceId, uploadSe
     selectedIds: members.filter((entry) => !excluded[entry.placeId]).map((entry) => entry.placeId),
     tripId: effectiveTrip?.id ?? null,
     tripName: effectiveTrip?.name ?? null,
-    title: screenshotTitle(current?.screenshotName),
+    title: screenshotTitle(current?.screenshotName, current?.isLinkSource ? 'this post' : 'This screenshot'),
   }
 
   const decide = React.useCallback(async (outcome: 'added' | 'archived') => {
@@ -1719,8 +1719,8 @@ export function ReviewQueue({ entries, postcard, trips, initialPlaceId, uploadSe
               <p className="truncate text-sm font-semibold">{positionLabel} of {session.length} from {current.uploadLabel}</p>
               <span className="hidden text-xs text-muted-foreground sm:inline">
                 {groupMode
-                  ? `One screenshot, ${members.length} places. Decide them together or one by one.`
-                  : (current.screenshotName ?? 'Screenshot')}
+                  ? `${current.isLinkSource ? 'One post' : 'One screenshot'}, ${members.length} places. Decide them together or one by one.`
+                  : (current.screenshotName ?? (current.isLinkSource ? current.evidenceLabel : 'Screenshot'))}
               </span>
             </div>
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={session.length} aria-valuenow={groupEndIndex + 1}>
@@ -1832,6 +1832,7 @@ export function ReviewQueue({ entries, postcard, trips, initialPlaceId, uploadSe
           url={shot?.url ?? current.screenshotUrl}
           name={shot?.name ?? current.screenshotName}
           evidenceLabel={current.evidenceLabel}
+          isLinkSource={current.isLinkSource}
           createdAt={shot?.createdAt ?? null}
           placeName={current.name}
           siblings={shot?.siblings ?? []}

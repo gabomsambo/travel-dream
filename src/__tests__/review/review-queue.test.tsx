@@ -179,6 +179,33 @@ describe('Review group and batch trip', () => {
     }))
   })
 
+  it('does not describe a multi-place link share as a screenshot', async () => {
+    const { src, dutch, gails } = sharedShot()
+    const linkEntries = [dutch, gails].map((row) => ({
+      ...entryFrom(row, src),
+      screenshotUrl: null,
+      screenshotName: null,
+      screenshotCreatedAt: null,
+      evidenceLabel: 'From this TikTok post',
+      isLinkSource: true,
+    }))
+    render(<ReviewQueue entries={linkEntries} postcard={postcardFor(dutch)} trips={[]} />)
+
+    expect(screen.getByTestId('review-group')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'From this TikTok post' })).toBeInTheDocument()
+    expect(screen.getByText(/One post, 2 places/)).toBeInTheDocument()
+    expect(screen.getByText('No image to show')).toBeInTheDocument()
+    expect(screen.queryByText('This screenshot')).not.toBeInTheDocument()
+    expect(screen.queryByText('Screenshot unavailable')).not.toBeInTheDocument()
+    expect(screen.queryByText(/One screenshot/)).not.toBeInTheDocument()
+    expect(screen.getByText('1–2 of 2 from shot.jpg')).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: 'Enter' })
+    await waitFor(() => expect(notifySuccess.mock.calls.some((call) =>
+      String(call[0]).includes('Added 2 places from this post')
+    )).toBe(true))
+  })
+
   it('adds only the ticked rows, then reviews the one left on its own', async () => {
     const user = userEvent.setup()
     const { entries: groupEntries, dutch } = sharedShot()

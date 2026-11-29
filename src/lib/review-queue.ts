@@ -27,6 +27,7 @@ export interface ReviewQueueEntry {
   screenshotUrl: string | null
   screenshotName: string | null
   evidenceLabel?: string
+  isLinkSource?: boolean
   screenshotCreatedAt: string | null
   uploadLabel: string
   kind: string
@@ -252,6 +253,7 @@ async function loadReviewEntries(userId: string, uploadSessionId?: string): Prom
       screenshotUrl: shotUri,
       screenshotName: shotUri ? name : null,
       evidenceLabel: sourceEvidenceLabel(source),
+      isLinkSource: source?.type === 'url',
       screenshotCreatedAt: shotUri ? (source?.createdAt ?? null) : null,
       uploadLabel: name ?? 'your upload',
       kind: row.kind,
@@ -268,6 +270,7 @@ async function loadReviewEntries(userId: string, uploadSessionId?: string): Prom
     screenshotUrl: draft.screenshotUrl,
     screenshotName: draft.screenshotName,
     evidenceLabel: draft.evidenceLabel,
+    isLinkSource: draft.isLinkSource,
     screenshotCreatedAt: draft.screenshotCreatedAt,
     uploadLabel: draft.uploadLabel,
     kind: draft.kind,

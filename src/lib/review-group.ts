@@ -102,9 +102,9 @@ export function reviewQuote(description: string | null | undefined): string | nu
   return `${text.slice(0, 177).trimEnd()}…`
 }
 
-export function screenshotTitle(name: string | null | undefined): string {
+export function screenshotTitle(name: string | null | undefined, fallback = 'This screenshot'): string {
   const trimmed = name?.trim()
-  if (!trimmed) return 'This screenshot'
+  if (!trimmed) return fallback
   return trimmed.replace(/\.[a-z0-9]{2,5}$/i, '')
 }
 

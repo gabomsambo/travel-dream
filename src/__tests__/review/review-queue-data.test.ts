@@ -143,6 +143,7 @@ describe('loadReviewQueue with real SQLite data', () => {
         screenshotName: 'Ajuda garden walk',
         uploadLabel: 'Ajuda garden walk',
         evidenceLabel: 'From this TikTok post',
+        isLinkSource: false,
       })
       expect(queue.postcard?.screenshot?.name).toBe('Ajuda garden walk')
     } finally {
@@ -433,6 +434,7 @@ describe('loadReviewQueue with real SQLite data', () => {
         screenshotName: null,
         screenshotCreatedAt: null,
         evidenceLabel: 'From this TikTok post',
+        isLinkSource: true,
       })
       expect(JSON.stringify(entry)).not.toContain(socialUrl)
       expect(queue.postcard?.place.id).toBe('plc_alice_link')

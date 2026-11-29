@@ -4,7 +4,7 @@ import { createPlace } from '@/lib/db-mutations';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { z } from 'zod';
 import { PLACE_KINDS, PLACE_STATUSES } from '@/types/database';
-import { httpUrlSchema } from '@/lib/http-url';
+import { websiteUrlSchema } from '@/lib/http-url';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,14 +22,14 @@ const CreatePlaceSchema = z.object({
     lat: z.number(),
     lon: z.number()
   }).nullable().optional(),
-  tags: z.array(z.string().max(100)).max(100).nullable().optional(),
-  vibes: z.array(z.string().max(100)).max(100).nullable().optional(),
-  activities: z.array(z.string().max(100)).max(100).nullable().optional(),
-  cuisine: z.array(z.string().max(100)).max(100).nullable().optional(),
-  amenities: z.array(z.string().max(100)).max(100).nullable().optional(),
-  website: httpUrlSchema.nullable().optional().or(z.literal('')).or(z.null()),
+  tags: z.array(z.string().max(2048)).max(2048).nullable().optional(),
+  vibes: z.array(z.string().max(2048)).max(2048).nullable().optional(),
+  activities: z.array(z.string().max(2048)).max(2048).nullable().optional(),
+  cuisine: z.array(z.string().max(2048)).max(2048).nullable().optional(),
+  amenities: z.array(z.string().max(2048)).max(2048).nullable().optional(),
+  website: websiteUrlSchema,
   phone: z.string().max(50).nullable().optional(),
-  hours: z.record(z.string().max(500)).nullable().optional(),
+  hours: z.record(z.string().max(2048)).nullable().optional(),
   price_level: z.string().max(50).nullable().optional(),
   best_time: z.string().max(100).nullable().optional(),
   notes: z.string().max(2000).nullable().optional(),

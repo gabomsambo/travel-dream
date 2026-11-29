@@ -221,6 +221,32 @@ describe('Instagram preview provider', () => {
     expect(cache.get('POSTfixture1')).toEqual({ reason: 'blocked' });
   });
 
+  it.each(['login-og-title.html', 'login-twitter-title.html'])(
+    'blocks a login document whose %s metadata would otherwise parse as details',
+    async (fixture) => {
+      const { provider, guardrails, cache } = setup(jest.fn(async () => response(html(fixture))));
+      await expect(provider.getDetails(link(), { userId: 'alice' })).resolves.toMatchObject({ empty: true, reason: 'blocked' });
+      expect(guardrails.recordLoginWall).toHaveBeenCalledWith('POSTfixture1');
+      expect(cache.get('POSTfixture1')).toEqual({ reason: 'blocked' });
+      expect(guardrails.setCache).not.toHaveBeenCalledWith(
+        'POSTfixture1',
+        { details: expect.anything() },
+        INSTAGRAM_PREVIEW_CACHE_TTLS.positive,
+      );
+    },
+  );
+
+  it('never positive-caches a login wall that also carried post preview metadata', async () => {
+    const { provider, guardrails, cache } = setup(jest.fn(async () => response(html('login-with-preview.html'))));
+    await expect(provider.getDetails(link(), { userId: 'alice' })).resolves.toMatchObject({ empty: true, reason: 'blocked' });
+    expect(cache.get('POSTfixture1')).toEqual({ reason: 'blocked' });
+    expect(guardrails.setCache).not.toHaveBeenCalledWith(
+      'POSTfixture1',
+      { details: expect.anything() },
+      INSTAGRAM_PREVIEW_CACHE_TTLS.positive,
+    );
+  });
+
   it('treats 404 as a gone post and 429 as a blocked page', async () => {
     const gone = setup(jest.fn(async () => response(html('not-found.html'), 404)));
     await expect(gone.provider.getDetails(link(), { userId: 'alice' })).resolves.toMatchObject({ empty: true, reason: 'gone' });
@@ -431,19 +457,23 @@ describe('Instagram share-link resolution', () => {
 
   it('serves a repeated share from the resolution cache without a request or allowance charge', async () => {
     const fetcher = jest.fn(async () => response(null, 302, { location: '/reel/DLHx_WNoXoY/' }));
-    const { resolve, hasDailyAllowance, chargeDailyRequest } = resolver(fetcher);
+    const { resolve, guardrails, hasDailyAllowance, chargeDailyRequest } = resolver(fetcher);
     const first = await resolve(shareLink(), { userId: 'alice' });
     const second = await resolve(shareLink(), { userId: 'alice' });
 
-    expect(first.heldSlot).toEqual(expect.any(String));
+    expect(first).toMatchObject({
+      resolution: { status: 'resolved' },
+      link: { kind: 'instagram-reel', postId: 'DLHx_WNoXoY' },
+    });
     expect(second).toMatchObject({
       resolution: { status: 'resolved' },
       link: { kind: 'instagram-reel', postId: 'DLHx_WNoXoY' },
     });
-    expect(second.heldSlot).toBeUndefined();
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(hasDailyAllowance).toHaveBeenCalledTimes(1);
     expect(chargeDailyRequest).toHaveBeenCalledTimes(1);
+    expect(guardrails.reserveRequestSlot).toHaveBeenCalledTimes(1);
+    expect(guardrails.releaseRequestSlot).toHaveBeenCalledWith('slot-1');
   });
 
   it('records a login redirect during resolution against the share token without opening the breaker', async () => {
@@ -469,7 +499,7 @@ describe('Instagram share-link resolution', () => {
     expect(guardrails.releaseRequestSlot).toHaveBeenCalledWith('slot-1');
   });
 
-  it('leases one global slot across share resolution and the preview read', async () => {
+  it('releases the resolver slot so the following preview read reserves its own', async () => {
     const fetcher = jest.fn()
       .mockResolvedValueOnce(response(null, 302, { location: 'https://www.instagram.com/reel/REELfixture1/?igsh=abc123' }))
       .mockResolvedValueOnce(response(html('reel.html')));
@@ -506,19 +536,55 @@ describe('Instagram share-link resolution', () => {
     });
 
     const resolved = await resolve(shareLink(), { userId: 'alice' });
-    expect(resolved.heldSlot).toBe('slot-1');
+    expect(held).toBeNull();
     await expect(provider.getDetails(resolved.link, {
       userId: 'alice',
       waitForSlot: true,
-      heldSlot: resolved.heldSlot,
     })).resolves.toMatchObject({
       details: expect.objectContaining({ authorHandle: 'coastwalks' }),
     });
-    await resolved.releaseSlot?.();
 
-    expect(guardrails.reserveRequestSlot).toHaveBeenCalledTimes(1);
+    expect(guardrails.reserveRequestSlot).toHaveBeenCalledTimes(2);
+    expect(guardrails.releaseRequestSlot).toHaveBeenCalledWith('slot-1');
     expect(fetcher).toHaveBeenCalledTimes(2);
-    expect(guardrails.releaseRequestSlot).toHaveBeenCalledTimes(1);
-    expect(held).toBeNull();
+    expect(held).toBe('slot-2');
+  });
+
+  it('serializes concurrent Instagram reads on the app-wide slot', async () => {
+    const { guardrails } = guardrailStub();
+    let held: string | null = null;
+    let leases = 0;
+    (guardrails.reserveRequestSlot as jest.Mock).mockImplementation(async () => {
+      if (held) return null;
+      leases += 1;
+      held = `slot-${leases}`;
+      return held;
+    });
+    (guardrails.releaseRequestSlot as jest.Mock).mockImplementation(async () => { held = null; });
+    let releaseFetch: () => void = () => undefined;
+    const fetchGate = new Promise<void>((resolve) => { releaseFetch = resolve; });
+    const fetcher = jest.fn(async () => {
+      await fetchGate;
+      return response(html('post.html'));
+    });
+    const provider = createInstagramPreviewProvider({
+      enabled: () => true,
+      getGuardrails: () => guardrails,
+      hasDailyAllowance: jest.fn(async () => true),
+      chargeDailyRequest: jest.fn(async () => true),
+      fetcher,
+      sleep: jest.fn(async () => undefined),
+      random: () => 0,
+      now: () => 1_800_000_000_000,
+    });
+
+    const firstRead = provider.getDetails(link(), { userId: 'alice' });
+    const secondRead = provider.getDetails(link(), { userId: 'alice' });
+    await expect(secondRead).resolves.toMatchObject({ reason: 'throttled' });
+    releaseFetch();
+    await expect(firstRead).resolves.toMatchObject({
+      details: expect.objectContaining({ authorHandle: 'lisbonbites' }),
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });

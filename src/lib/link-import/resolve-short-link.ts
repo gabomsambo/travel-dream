@@ -10,8 +10,6 @@ type Fetcher = (input: string | URL, init?: RequestInit) => Promise<Response>;
 export interface TikTokShortLinkResolution {
   link: CanonicalSocialLink;
   resolution: LinkResolution;
-  heldSlot?: string;
-  releaseSlot?: () => Promise<void>;
 }
 
 function isTikTokHost(hostname: string): boolean {

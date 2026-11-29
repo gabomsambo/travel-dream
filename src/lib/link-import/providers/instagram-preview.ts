@@ -27,6 +27,8 @@ const CHALLENGE_TEXT_MARKER = /challenge_required|temporarily\s+blocked|request\
 const LOGIN_DESCRIPTION = /create\s+an\s+account\s+or\s+log\s*in\s+to\s+instagram|share\s+what\s+you'?re\s+into\s+with\s+the\s+people\s+who\s+get\s+you/i;
 const LOGIN_PATH = /^\/accounts/i;
 const CHALLENGE_PATH = /^\/challenge/i;
+const LOGIN_TITLE_MARKER = /^(?:log\s*in|login|sign\s*up)\s*[•·|–—-]\s*instagram$/i;
+const GENERIC_ACCOUNT_TITLE = /^instagram\s*\(@instagram\)\s*[•·|–—-]\s*instagram\s+photos\s+and\s+videos$/i;
 const CONTENT_HOSTS = new Set(['www.instagram.com', 'instagram.com']);
 const USER_AGENT = 'TravelDreamLinkPreview/1.0 (+https://tabidreams.com)';
 const REQUEST_HEADERS = {
@@ -194,7 +196,6 @@ async function requestInstagramHtml(
     fetcher: Fetcher;
     sleep: (ms: number) => Promise<void>;
     waitForSlot: boolean;
-    heldSlot?: string;
     remainingMs: () => number;
     beforeSlotReserved: () => Promise<AllowanceCheck>;
     afterSlotReserved: () => Promise<AllowanceCheck>;
@@ -207,11 +208,12 @@ async function requestInstagramHtml(
     if (options.remainingMs() <= 0) return { kind: 'deadline' };
     const before = allowanceDenial(await options.beforeSlotReserved());
     if (before) return before;
-    const slot = options.heldSlot ??
-      await reserveRequestSlot(guardrails, options.waitForSlot || hop > 0, options.sleep, options.remainingMs);
+    const slot = await reserveRequestSlot(
+      guardrails, options.waitForSlot || hop > 0, options.sleep, options.remainingMs,
+    );
     if (!slot) return { kind: 'throttled' };
     const releaseSlot = async () => {
-      if (!options.heldSlot) await guardrails.releaseRequestSlot(slot);
+      await guardrails.releaseRequestSlot(slot);
     };
     const timeLeft = options.remainingMs();
     if (timeLeft <= 0) {
@@ -336,13 +338,22 @@ function visiblePageText(body: string): string {
     .replace(/<[^>]+>/g, ' '));
 }
 
+function isLoginTitle(value: string): boolean {
+  const trimmed = value.trim();
+  return LOGIN_TITLE_MARKER.test(trimmed) || GENERIC_ACCOUNT_TITLE.test(trimmed);
+}
+
+function isGenericInstagramName(value: string): boolean {
+  return value.trim().toLowerCase() === 'instagram' || isLoginTitle(value);
+}
+
 function authorHandleFrom(metadata: InstagramPreviewMetadata): string | undefined {
   const candidates = [metadata.twitterTitle, metadata.ogTitle, metadata.ogDescription, metadata.twitterDescription];
   for (const candidate of candidates) {
     if (!candidate) continue;
     const match = /\(@([a-z\d._]{1,64})\)|(?:-|–|—)\s*([a-z\d._]{1,64})\s+on\s/i.exec(candidate);
     const handle = match?.[1] ?? match?.[2];
-    if (handle) return handle.toLowerCase();
+    if (handle && handle.toLowerCase() !== 'instagram') return handle.toLowerCase();
   }
   return undefined;
 }
@@ -351,12 +362,12 @@ function authorNameFrom(metadata: InstagramPreviewMetadata): string | undefined 
   const twitter = nonEmpty(metadata.twitterTitle, 300);
   if (twitter) {
     const name = twitter.replace(/\s*\(@[a-z\d._]{1,64}\)/i, '').replace(/\s*[•|–-]\s*Instagram.*$/i, '').trim();
-    if (name && name.toLowerCase() !== 'instagram') return name;
+    if (name && !isGenericInstagramName(name)) return name;
   }
   const openGraph = nonEmpty(metadata.ogTitle, 1_500);
   if (openGraph) {
     const name = openGraph.split(/\s+on\s+Instagram\s*:/i, 1)[0].trim();
-    if (name && name.toLowerCase() !== 'instagram') return name;
+    if (name && !isGenericInstagramName(name)) return name;
   }
   return undefined;
 }
@@ -365,7 +376,8 @@ function parsePreview(body: string): ParseOutcome {
   const metadata = metadataFromHtml(body);
   if (!metadata) return { ok: false, reason: 'format_changed', wall: null };
   const rawTitle = nonEmpty(metadata.ogTitle, 1_500) ?? nonEmpty(metadata.twitterTitle, 500);
-  const title = rawTitle?.toLowerCase() === 'instagram' ? undefined : rawTitle;
+  const loginTitle = rawTitle !== undefined && isLoginTitle(rawTitle);
+  const title = rawTitle && !isGenericInstagramName(rawTitle) ? rawTitle : undefined;
   let caption: string | undefined;
   let hasLoginDescription = false;
   for (const candidate of [metadata.ogDescription, metadata.description, metadata.twitterDescription]) {
@@ -386,16 +398,15 @@ function parsePreview(body: string): ParseOutcome {
     ...(author ? { author } : {}),
     ...(authorHandle ? { authorHandle } : {}),
   };
-  if (Object.keys(details).length === 0) {
-    const pageText = visiblePageText(body);
-    const wall: 'login' | 'challenge' | null =
-      CHALLENGE_TEXT_MARKER.test(pageText)
-        ? 'challenge'
-        : hasLoginDescription || LOGIN_TEXT_MARKER.test(pageText)
-          ? 'login'
-          : null;
-    return { ok: false, reason: wall ? 'blocked' : 'format_changed', wall };
-  }
+  const pageText = visiblePageText(body);
+  const wall: 'login' | 'challenge' | null =
+    CHALLENGE_TEXT_MARKER.test(pageText)
+      ? 'challenge'
+      : loginTitle || hasLoginDescription || LOGIN_TEXT_MARKER.test(pageText)
+        ? 'login'
+        : null;
+  if (wall) return { ok: false, reason: 'blocked', wall };
+  if (Object.keys(details).length === 0) return { ok: false, reason: 'format_changed', wall: null };
   return { ok: true, details };
 }
 
@@ -478,7 +489,6 @@ export function createInstagramPreviewProvider(deps: ProviderDeps = {}): LinkDet
           fetcher,
           sleep,
           waitForSlot: attempt > 0 || context.waitForSlot === true,
-          heldSlot: context.heldSlot,
           remainingMs,
           beforeSlotReserved: async () => chargedDaily || hasDailyAllowance(userId),
           afterSlotReserved: async () => {
@@ -557,9 +567,6 @@ export function createInstagramPreviewProvider(deps: ProviderDeps = {}): LinkDet
 export interface InstagramShareResolution {
   link: CanonicalSocialLink;
   resolution: LinkResolution;
-  /** App-wide request slot leased across resolution and the following preview read. */
-  heldSlot?: string;
-  releaseSlot?: () => Promise<void>;
 }
 
 export interface InstagramShareResolutionContext {
@@ -575,9 +582,9 @@ type ShareResolverDeps = Pick<
  * Turns an Instagram `/share/…` link into the post it points at by following
  * same-host redirects until one names a post route, so `postId` is the real
  * shortcode rather than the share token. Bodies are never read. It shares the
- * reader's switch, breaker, daily allowance, cache and app-wide slot (one slot
- * across resolution and the following read); an unresolved link keeps the
- * paste-the-caption fallback.
+ * reader's switch, breaker, daily allowance, cache and app-wide slot; its slot
+ * is released when resolution ends so the following preview read reserves its
+ * own. An unresolved link keeps the paste-the-caption fallback.
  */
 export function createInstagramShareResolver(deps: ShareResolverDeps = {}) {
   const enabled = deps.enabled ?? defaultEnabled;
@@ -701,11 +708,10 @@ export function createInstagramShareResolver(deps: ShareResolverDeps = {}) {
             INSTAGRAM_PREVIEW_CACHE_TTLS.positive,
           );
         }
+        await releaseSlot();
         return {
           link: { ...parsed.link, originalUrl: link.originalUrl },
           resolution: { status: 'resolved' },
-          heldSlot: slot,
-          releaseSlot,
         };
       }
       return fail('hop-limit');

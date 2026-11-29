@@ -1,4 +1,15 @@
+jest.mock('server-only', () => ({}));
+jest.mock('@/lib/redis-json-cache', () => ({
+  cacheKey: (namespace: string, input: string) => `${namespace}:${input}`,
+  getOrLoadCachedJson: async (_key: string, _ttl: number, load: () => Promise<unknown>) => load(),
+}));
+jest.mock('@/lib/spend-guard', () => ({
+  reserveSpend: jest.fn().mockResolvedValue(undefined),
+  SpendLimitError: class SpendLimitError extends Error {},
+}));
+
 import { isNullIsland, usablePin } from '@/lib/place-coords'
+import { reserveSpend } from '@/lib/spend-guard'
 import { reviewChecks, REVIEW_NAME_CONFIDENCE } from '@/lib/review/review-checks'
 import {
   branchesFromAutocomplete,
@@ -170,16 +181,30 @@ describe('places lookup calls', () => {
       ok: true,
       json: async () => ({ status: 'OK', predictions: [], results: [], result: { place_id: 'ChIJ_live', name: 'Cafe' } }),
     })
-    await lookupBranches('Cafe, London')
+    await lookupBranches('Cafe, London', 'user-a', 'session-1')
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    await lookupCityFromPin({ lat: 41.1, lon: 2.2 })
+    await lookupCityFromPin({ lat: 41.1, lon: 2.2 }, 'user-a')
     expect(fetchMock).toHaveBeenCalledTimes(2)
-    await lookupPin('ChIJ_live')
+    await lookupPin('ChIJ_live', 'user-a')
     expect(fetchMock).toHaveBeenCalledTimes(3)
     const urls = fetchMock.mock.calls.map((call) => String(call[0]))
     expect(urls[0]).toContain('/place/autocomplete/')
+    expect(urls[0]).toContain('sessiontoken=session-1')
     expect(urls[1]).toContain('/geocode/')
     expect(urls[2]).toContain('/place/details/')
     expect(urls.every((url) => url.includes('key=live-key') && url.includes('language=en'))).toBe(true)
+    expect((reserveSpend as jest.Mock).mock.calls.map((call) => call.slice(0, 2))).toEqual([
+      ['places-autocomplete', 'user-a'],
+      ['places-geocode', 'user-a'],
+      ['places-details', 'user-a'],
+    ])
+  })
+
+  it('does not make a live autocomplete call without a session token', async () => {
+    process.env.GOOGLE_PLACES_API_KEY = 'live-key'
+    const branches = await lookupBranches('Cafe, London', 'user-a')
+    expect(branches).toEqual({ value: [], unavailable: true })
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(reserveSpend).not.toHaveBeenCalled()
   })
 })

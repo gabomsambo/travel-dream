@@ -13,7 +13,7 @@ import { TIKTOK_REQUEST_TIMEOUT_MS, TIKTOK_USER_AGENT } from '@/lib/link-import/
 import { isTikTokPhotoImportStale } from '@/lib/link-import/tiktok-photo-import';
 import { dispatchProcessors } from '@/lib/mass-upload/dispatch';
 import { extensionForMimeType } from '@/lib/image-upload';
-import { reserveSpend } from '@/lib/spend-guard';
+import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
 import {
   deleteTikTokBlob,
   deleteTikTokPrivateBlobs,
@@ -284,11 +284,11 @@ export async function POST(
     if (!handle) throw new PhotoImportError('TikTok creator handle is missing', 502);
     const postUrl = storedLink?.canonicalUrl ?? parsed.link.canonicalUrl;
     const ids = images.map(() => `src_${randomUUID()}`);
+    await reserveSpend('blob-bytes', user.id, totalBytes);
     const rows: Array<Omit<typeof sourcesCurrentSchema.$inferInsert, 'userId'>> = [];
     for (let index = 0; index < images.length; index += 1) {
       const image = images[index];
       const filename = `@${handle}-${parsed.link.postId}-${index + 1}.${image.extension}`;
-      await reserveSpend('blob-bytes', user.id, image.bytes.byteLength);
       const blob = await putTikTokPrivateBlob(
         `${tikTokImportPrefix(user.id)}${parsed.link.postId}/${index + 1}.${image.extension}`,
         image.bytes,
@@ -384,6 +384,9 @@ export async function POST(
       await setImportState(userId, sourceId, { status: 'failed', requestedAt: new Date().toISOString() }).catch(() => undefined);
     }
     if (isAuthError(error)) return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    if (error instanceof SpendLimitError) {
+      return NextResponse.json({ error: error.message }, { status: error.code === 'limit' ? 429 : 503 });
+    }
     if (error instanceof PhotoImportError) {
       console.warn('[TikTok Photo Import] Failed:', error.message);
       return NextResponse.json({ error: error.message }, { status: error.status });

@@ -122,6 +122,23 @@ describe('google-places adapter', () => {
     expect(second).toEqual(first);
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
+
+  it('does not cache a search whose thumbnail fetch failed', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(jsonResponse({ id: 'gpl_broken', photos: [{ name: 'places/gpl_broken/photos/P1' }] }))
+      .mockResolvedValueOnce(jsonResponse({}, { status: 500 }));
+
+    await expect(googleAdapter.search({ query: 'x', placeId: 'plc', googlePlaceId: 'gpl_broken' }))
+      .rejects.toBeInstanceOf(GooglePlacesApiError);
+
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(jsonResponse({ id: 'gpl_broken', photos: [{ name: 'places/gpl_broken/photos/P1' }] }))
+      .mockResolvedValueOnce(jsonResponse({ photoUri: 'https://lh3.googleusercontent.com/retry' }));
+
+    const retried = await googleAdapter.search({ query: 'x', placeId: 'plc', googlePlaceId: 'gpl_broken' });
+    expect(retried.items[0].thumbnailUrl).toBe('https://lh3.googleusercontent.com/retry');
+    expect(global.fetch).toHaveBeenCalledTimes(4);
+  });
 });
 
 describe('google-places backfill lookups', () => {

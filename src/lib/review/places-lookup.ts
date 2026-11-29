@@ -1,6 +1,8 @@
 import { parseAddressComponents } from '@/lib/address-parser'
 import { GOOGLE_PLACES_LANGUAGE } from '@/lib/city-names'
 import { usablePin } from '@/lib/place-coords'
+import { cacheKey, getOrLoadCachedJson } from '@/lib/redis-json-cache'
+import { reserveSpend } from '@/lib/spend-guard'
 import type { BranchCandidate, CitySuggestion, PinDetails } from '@/lib/review/lookup-types'
 
 /**
@@ -105,6 +107,11 @@ function liveKey(): string | null {
   const key = process.env.GOOGLE_PLACES_API_KEY
   if (!key || key === TEST_API_KEY) return null
   return key
+}
+
+/** True when a lookup would actually reach Google (a real key, stub off). */
+export function reviewPlacesLive(): boolean {
+  return liveKey() !== null
 }
 
 function component(results: GeocodeResult[], type: string): string | null {
@@ -234,64 +241,109 @@ async function googleGet<T extends { status?: string }>(url: URL): Promise<T | n
   return data
 }
 
-export async function lookupCityFromPin(coords: { lat: number; lon: number }): Promise<LookupAnswer<CitySuggestion | null>> {
+export async function lookupCityFromPin(coords: { lat: number; lon: number }, userId = 'system:review-city'): Promise<LookupAnswer<CitySuggestion | null>> {
   const pin = usablePin(coords)
   if (!pin) return { value: null, unavailable: false }
   if (reviewPlacesStubEnabled()) return { value: stubCity(pin), unavailable: false }
   const key = liveKey()
   if (!key) return { value: null, unavailable: true }
-  const url = new URL('https://maps.googleapis.com/maps/api/geocode/json')
-  url.searchParams.set('latlng', `${pin.lat},${pin.lon}`)
-  url.searchParams.set('language', GOOGLE_PLACES_LANGUAGE)
-  url.searchParams.set('key', key)
   try {
-    const data = await googleGet<{ status?: string; results?: GeocodeResult[] }>(url)
-    if (!data) return { value: null, unavailable: true }
+    const data = await getOrLoadCachedJson<{ status?: string; results?: GeocodeResult[] }>(
+      cacheKey('review-geocode', `${pin.lat.toFixed(5)},${pin.lon.toFixed(5)}`),
+      60 * 60 * 12,
+      async () => {
+        const url = new URL('https://maps.googleapis.com/maps/api/geocode/json')
+        url.searchParams.set('latlng', `${pin.lat},${pin.lon}`)
+        url.searchParams.set('language', GOOGLE_PLACES_LANGUAGE)
+        url.searchParams.set('key', key)
+        await reserveSpend('places-geocode', userId)
+        const payload = await googleGet<{ status?: string; results?: GeocodeResult[] }>(url)
+        if (!payload) throw new Error('Google geocode unavailable')
+        return payload
+      },
+    )
     return { value: citySuggestionFromGeocode(data.results ?? []), unavailable: false }
   } catch {
     return { value: null, unavailable: true }
   }
 }
 
-export async function lookupBranches(query: string): Promise<LookupAnswer<BranchCandidate[]>> {
+export async function lookupBranches(
+  query: string,
+  userId = 'system:review-branches',
+  sessionToken?: string | null,
+): Promise<LookupAnswer<BranchCandidate[]>> {
   const trimmed = query.trim()
   if (trimmed.length < 2) return { value: [], unavailable: false }
   if (reviewPlacesStubEnabled()) return { value: stubBranches(trimmed), unavailable: false }
   const key = liveKey()
   if (!key) return { value: [], unavailable: true }
-  const url = new URL('https://maps.googleapis.com/maps/api/place/autocomplete/json')
-  url.searchParams.set('input', trimmed)
-  url.searchParams.set('types', 'establishment|geocode')
-  url.searchParams.set('language', GOOGLE_PLACES_LANGUAGE)
-  url.searchParams.set('key', key)
+  // Autocomplete is billed as a session: without a token Google charges a
+  // separate Autocomplete request, so treat the live lookup as unavailable.
+  if (!sessionToken || sessionToken.length > 128) return { value: [], unavailable: true }
+  const autocompleteToken = sessionToken
   try {
-    const data = await googleGet<{
+    const data = await getOrLoadCachedJson<{
       status?: string
       predictions?: Array<{
         place_id?: string
         description?: string
         structured_formatting?: { main_text?: string; secondary_text?: string }
       }>
-    }>(url)
-    if (!data) return { value: [], unavailable: true }
+    }>(
+      cacheKey('review-branches', trimmed.toLowerCase()),
+      60 * 60 * 12,
+      async () => {
+        const url = new URL('https://maps.googleapis.com/maps/api/place/autocomplete/json')
+        url.searchParams.set('input', trimmed)
+        url.searchParams.set('types', 'establishment|geocode')
+        url.searchParams.set('language', GOOGLE_PLACES_LANGUAGE)
+        url.searchParams.set('key', key)
+        url.searchParams.set('sessiontoken', autocompleteToken)
+        await reserveSpend('places-autocomplete', userId)
+        const payload = await googleGet<{
+          status?: string
+          predictions?: Array<{
+            place_id?: string
+            description?: string
+            structured_formatting?: { main_text?: string; secondary_text?: string }
+          }>
+        }>(url)
+        if (!payload) throw new Error('Google autocomplete unavailable')
+        return payload
+      },
+    )
     return { value: branchesFromAutocomplete(data.predictions ?? []), unavailable: false }
   } catch {
     return { value: [], unavailable: true }
   }
 }
 
-export async function lookupPin(googlePlaceId: string): Promise<LookupAnswer<PinDetails | null>> {
+export async function lookupPin(
+  googlePlaceId: string,
+  userId = 'system:review-pin',
+  sessionToken?: string | null,
+): Promise<LookupAnswer<PinDetails | null>> {
   if (reviewPlacesStubEnabled()) return { value: stubPin(googlePlaceId), unavailable: false }
   const key = liveKey()
   if (!key) return { value: null, unavailable: true }
-  const url = new URL('https://maps.googleapis.com/maps/api/place/details/json')
-  url.searchParams.set('place_id', googlePlaceId)
-  url.searchParams.set('fields', 'place_id,name,formatted_address,geometry,address_components')
-  url.searchParams.set('language', GOOGLE_PLACES_LANGUAGE)
-  url.searchParams.set('key', key)
   try {
-    const data = await googleGet<{ status?: string; result?: Parameters<typeof pinFromDetails>[0] }>(url)
-    if (!data) return { value: null, unavailable: true }
+    const data = await getOrLoadCachedJson<{ status?: string; result?: Parameters<typeof pinFromDetails>[0] }>(
+      cacheKey('review-place-details', googlePlaceId),
+      60 * 60 * 24 * 7,
+      async () => {
+        const url = new URL('https://maps.googleapis.com/maps/api/place/details/json')
+        url.searchParams.set('place_id', googlePlaceId)
+        url.searchParams.set('fields', 'place_id,name,formatted_address,geometry,address_components')
+        url.searchParams.set('language', GOOGLE_PLACES_LANGUAGE)
+        url.searchParams.set('key', key)
+        if (sessionToken && sessionToken.length <= 128) url.searchParams.set('sessiontoken', sessionToken)
+        await reserveSpend('places-details', userId)
+        const payload = await googleGet<{ status?: string; result?: Parameters<typeof pinFromDetails>[0] }>(url)
+        if (!payload) throw new Error('Google place details unavailable')
+        return payload
+      },
+    )
     return { value: pinFromDetails(data.result), unavailable: false }
   } catch {
     return { value: null, unavailable: true }

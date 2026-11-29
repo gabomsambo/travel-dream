@@ -134,6 +134,7 @@
     "drizzle-kit": "^0.31.10",
     "eslint": "^8.0.0",
     "eslint-config-next": "^15.0.0",
+    "fengari": "^0.1.5",
     "jest": "^29.0.0",
     "jest-environment-jsdom": "^30.2.0",
     "node-fetch": "^3.3.2",

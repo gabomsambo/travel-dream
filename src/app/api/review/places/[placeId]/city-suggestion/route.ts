@@ -22,7 +22,7 @@ export async function GET(
     if (!pin) {
       return NextResponse.json({ suggestion: null, unavailable: false })
     }
-    const looked = await lookupCityFromPin(pin)
+    const looked = await lookupCityFromPin(pin, user.id)
     return NextResponse.json({ suggestion: looked.value, unavailable: looked.unavailable })
   } catch (error) {
     if (isAuthError(error)) {

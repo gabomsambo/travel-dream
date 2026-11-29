@@ -1,4 +1,5 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { z } from 'zod';
 import { PLACE_KINDS } from '@/types/database';
 import type { GeminiExtractedPlace, GeminiExtractionResult, ImageContext } from '@/types/extraction-pipeline';
 import { reserveSpend } from '@/lib/spend-guard';
@@ -12,6 +13,11 @@ const MAX_EXTRACTED_PLACES = 25;
 const MAX_LIST_ITEMS = 20;
 const MAX_LIST_ITEM_LENGTH = 120;
 const MAX_NAME_LENGTH = 200;
+const MAX_RESPONSE_PLACES = 100;
+const GeminiResponseSchema = z.object({
+  places: z.array(z.unknown()).max(MAX_RESPONSE_PLACES),
+  imageContext: z.unknown().optional(),
+});
 
 // ─── Prompt (verbatim from scripts/test-extraction-pipeline.ts) ──────────────
 
@@ -256,9 +262,9 @@ export class GeminiExtractionService {
 
   private parseResponse(rawText: string): { places: unknown[]; imageContext: unknown } {
     const parsed: unknown = JSON.parse(rawText);
-    const record = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
+    const record = GeminiResponseSchema.parse(parsed);
     return {
-      places: Array.isArray(record.places) ? record.places : [],
+      places: record.places,
       imageContext: record.imageContext ?? null,
     };
   }

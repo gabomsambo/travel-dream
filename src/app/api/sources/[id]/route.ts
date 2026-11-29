@@ -43,7 +43,7 @@ export async function DELETE(
     return NextResponse.json(
       {
         status: 'error',
-        message: error.message || 'Failed to delete source',
+        message: 'Request failed',
       },
       { status: 500 }
     )

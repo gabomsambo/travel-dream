@@ -149,7 +149,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Failed to complete upload',
+        message: 'Request failed',
         timestamp: new Date().toISOString(),
       },
       { status: 500 }

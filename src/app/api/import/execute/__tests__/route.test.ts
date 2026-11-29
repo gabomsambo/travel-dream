@@ -1,0 +1,53 @@
+jest.mock('@/lib/auth-helpers', () => ({
+  requireAuthForApi: jest.fn().mockResolvedValue({ id: 'user-1' }),
+  isAuthError: jest.fn().mockReturnValue(false),
+}));
+jest.mock('@/lib/import-service', () => ({
+  validateRows: jest.fn().mockReturnValue({ valid: [], invalid: [] }),
+  preparePlacesForImport: jest.fn().mockReturnValue([]),
+}));
+jest.mock('@/lib/db-mutations', () => ({
+  batchCreatePlaces: jest.fn(),
+}));
+jest.mock('@/lib/db-utils', () => ({
+  NotFoundError: class NotFoundError extends Error {},
+}));
+
+import { NextRequest } from 'next/server';
+import { batchCreatePlaces } from '@/lib/db-mutations';
+import { validateRows } from '@/lib/import-service';
+import { POST } from '../route';
+
+function request(body: unknown): NextRequest {
+  return new Request('http://localhost/api/import/execute', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  }) as NextRequest;
+}
+
+const validBody = {
+  rows: [['value']],
+  mappings: [{ sourceColumn: 'Name', sourceIndex: 0, targetField: 'name', confidence: 1 }],
+  options: { confidentMode: true, targetStatus: 'library', template: 'auto' },
+};
+
+describe('POST /api/import/execute input and error handling', () => {
+  it('rejects oversized imported cell strings before executing the import', async () => {
+    const response = await POST(request({ ...validBody, rows: [['x'.repeat(501)]] }));
+
+    expect(response.status).toBe(400);
+    expect(batchCreatePlaces).not.toHaveBeenCalled();
+  });
+
+  it('returns a generic error when import persistence fails', async () => {
+    (validateRows as jest.Mock).mockReturnValueOnce({ valid: [{}], invalid: [] });
+    (batchCreatePlaces as jest.Mock).mockRejectedValueOnce(new Error('SQLITE_ERROR: SELECT secrets'));
+    const response = await POST(request(validBody));
+
+    expect(response.status).toBe(500);
+    const body = await response.json();
+    expect(body).toMatchObject({ message: 'Request failed' });
+    expect(JSON.stringify(body)).not.toContain('SQLITE_ERROR');
+  });
+});

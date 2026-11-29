@@ -1,4 +1,5 @@
 import type { AttributionMeta } from '@/db/schema/attachments';
+import { safeExternalUrl } from '@/lib/place-view/format';
 
 interface PhotoAttributionProps {
   attribution: AttributionMeta | null | undefined;
@@ -23,14 +24,14 @@ export function PhotoAttribution({ attribution, className }: PhotoAttributionPro
         {authors.map((a, i) => (
           <span key={`${a.uri}-${i}`}>
             {i > 0 && ', '}
-            <a
-              href={a.uri}
+            {safeExternalUrl(a.uri) ? <a
+              href={safeExternalUrl(a.uri)!}
               target="_blank"
               rel="noopener noreferrer"
               className="hover:underline"
             >
               {a.displayName}
-            </a>
+            </a> : a.displayName}
           </span>
         ))}{' '}
         on Google
@@ -41,9 +42,11 @@ export function PhotoAttribution({ attribution, className }: PhotoAttributionPro
   if (attribution.kind === 'wikimedia') {
     const { authorText, licenseShortName, licenseUrl, descriptionUrl } = attribution;
     const authorLabel = authorText.trim() || 'Public Domain';
-    const licenseNode = licenseUrl ? (
+    const licenseHref = safeExternalUrl(licenseUrl);
+    const descriptionHref = safeExternalUrl(descriptionUrl);
+    const licenseNode = licenseHref ? (
       <a
-        href={licenseUrl}
+        href={licenseHref}
         target="_blank"
         rel="noopener noreferrer"
         className="hover:underline"
@@ -57,12 +60,12 @@ export function PhotoAttribution({ attribution, className }: PhotoAttributionPro
       <p className={cls}>
         {authorLabel}
         {licenseShortName && <> / {licenseNode}</>}
-        {descriptionUrl && (
+        {descriptionHref && (
           <>
             {' '}
             (
             <a
-              href={descriptionUrl}
+              href={descriptionHref}
               target="_blank"
               rel="noopener noreferrer"
               className="hover:underline"
@@ -78,37 +81,40 @@ export function PhotoAttribution({ attribution, className }: PhotoAttributionPro
 
   if (attribution.kind === 'pexels') {
     const { photographer, photographerUrl, photoUrl } = attribution;
+    const photographerHref = safeExternalUrl(photographerUrl);
+    const photoHref = safeExternalUrl(photoUrl);
     return (
       <p className={cls}>
         Photo by{' '}
-        <a
-          href={photographerUrl}
+        {photographerHref ? <a
+          href={photographerHref}
           target="_blank"
           rel="noopener noreferrer"
           className="hover:underline"
         >
           {photographer}
-        </a>{' '}
+        </a> : photographer}{' '}
         on{' '}
-        <a
-          href={photoUrl}
+        {photoHref ? <a
+          href={photoHref}
           target="_blank"
           rel="noopener noreferrer"
           className="hover:underline"
         >
           Pexels
-        </a>
+        </a> : 'Pexels'}
       </p>
     );
   }
 
   if (attribution.kind === 'tiktok') {
+    const postUrl = safeExternalUrl(attribution.postUrl);
     return (
       <p className={cls}>
         From{' '}
-        <a href={attribution.postUrl} target="_blank" rel="noopener noreferrer" className="hover:underline">
+        {postUrl ? <a href={postUrl} target="_blank" rel="noopener noreferrer" className="hover:underline">
           @{attribution.handle} on TikTok
-        </a>
+        </a> : `@${attribution.handle} on TikTok`}
       </p>
     );
   }

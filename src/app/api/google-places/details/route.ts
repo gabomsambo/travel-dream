@@ -198,12 +198,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
     if (error instanceof SpendLimitError) {
-      return NextResponse.json({ error: error.message }, { status: error.code === 'limit' ? 429 : 503 });
+      return NextResponse.json({ error: 'Request failed' }, { status: error.code === 'limit' ? 429 : 503 });
     }
     const status = (error as { status?: number })?.status;
     if (status === 400) {
       return NextResponse.json(
-        { error: error instanceof Error ? error.message : 'Place Details API error' },
+        { error: 'Request failed' },
         { status },
       );
     }

@@ -20,6 +20,7 @@ import { getKindColor } from '@/lib/map-colors'
 import type { Attachment, PlaceWithRelations } from '@/types/database'
 import { FindImageButton } from '@/components/places/find-image-button'
 import { PhotoAttribution } from '@/components/attribution/photo-attribution'
+import { safeExternalUrl } from '@/lib/place-view/format'
 
 const PhotoLightbox = dynamic(() =>
   import('@/components/ui-custom/photo-lightbox').then(mod => ({ default: mod.PhotoLightbox })),
@@ -139,11 +140,11 @@ export function MapPlaceDrawer() {
 
                 <AddressLink place={place} />
 
-                {place.website && (
+                {safeExternalUrl(place.website) && (
                   <div className="flex items-center gap-2">
                     <Globe className="h-4 w-4 text-muted-foreground flex-shrink-0" />
                     <a
-                      href={place.website}
+                      href={safeExternalUrl(place.website)!}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-sm text-primary hover:underline truncate"

@@ -10,15 +10,15 @@ export const maxDuration = 60;
 
 const BulkMergeSchema = z.object({
   clusters: z.array(z.object({
-    targetId: z.string().min(1),
-    sourceIds: z.array(z.string().min(1)).min(1),
+    targetId: z.string().max(500).min(1),
+    sourceIds: z.array(z.string().max(200).min(1)).min(1).max(500),
     confidence: z.number().min(0).max(1),
     // Optional picks for single-value fields both places already have.
     // The value is a place id in this cluster; unknown fields are ignored later.
-    fieldOverrides: z.record(z.string(), z.string().min(1)).optional(),
+    fieldOverrides: z.record(z.string().max(500), z.string().max(500).min(1)).optional(),
     dismissPairs: z.array(z.object({
-      placeId1: z.string().min(1),
-      placeId2: z.string().min(1),
+      placeId1: z.string().max(500).min(1),
+      placeId2: z.string().max(500).min(1),
     })).max(10000).optional(),
   })).min(1).max(50)
 });
@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Bulk merge failed',
+        message: 'Request failed',
         timestamp: new Date().toISOString(),
       },
       { status: 500 }

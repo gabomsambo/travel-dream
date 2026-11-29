@@ -52,13 +52,13 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
     if (error instanceof SpendLimitError) {
       return NextResponse.json(
-        { error: error.message },
+        { error: 'Request failed' },
         { status: error.code === 'limit' ? 429 : 503 },
       );
     }
     console.error('[Blob Upload] Error:', error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Upload failed' },
+      { error: 'Request failed' },
       { status: 500 }
     );
   }

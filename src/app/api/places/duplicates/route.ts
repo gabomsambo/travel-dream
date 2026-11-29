@@ -38,7 +38,7 @@ function parseQueryBoolean(value: unknown): unknown {
 
 // Request validation schemas
 const DuplicateQuerySchema = z.object({
-  placeId: z.string().nullable().optional(),
+  placeId: z.string().max(500).nullable().optional(),
   status: z.enum(['inbox', 'library', 'archived']).nullable().optional(),
   limit: z.coerce.number().min(1).max(5000).default(1000),
   minConfidence: z.coerce.number().min(0).max(1).default(0.6),
@@ -477,8 +477,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         status: 'error',
-        message: error instanceof Error ? error.message : 'Duplicate detection failed',
-        details: error instanceof Error ? error.stack : undefined,
+        message: 'Request failed',
         timestamp: new Date().toISOString(),
       },
       { status: 500 }

@@ -58,20 +58,20 @@ export async function withErrorHandling<T>(
     if (error instanceof Error) {
       // Handle specific SQLite errors
       if (error.message.includes('UNIQUE constraint failed')) {
-        throw rethrowable(`Duplicate entry: ${error.message}`, error);
+        throw rethrowable('Duplicate entry', error);
       }
 
       if (error.message.includes('FOREIGN KEY constraint failed')) {
-        throw rethrowable(`Referenced entity does not exist: ${error.message}`, error);
+        throw rethrowable('Referenced entity does not exist', error);
       }
 
       if (error.message.includes('NOT NULL constraint failed')) {
-        throw rethrowable(`Required field missing: ${error.message}`, error);
+        throw rethrowable('Required field missing', error);
       }
     }
 
     throw rethrowable(
-      `Database operation failed in ${context}: ${error instanceof Error ? error.message : String(error)}`,
+      `Database operation failed in ${context}`,
       error
     );
   }

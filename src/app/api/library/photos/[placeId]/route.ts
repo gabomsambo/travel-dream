@@ -8,7 +8,7 @@ import { forUser } from '@/lib/tenant-db';
 
 export const runtime = 'nodejs';
 
-const ParamsSchema = z.object({ placeId: z.string().min(1).max(128) });
+const ParamsSchema = z.object({ placeId: z.string().max(500).min(1).max(128) });
 
 /**
  * A place's photos, primary first, for quick look. The Library's index carries

@@ -89,7 +89,7 @@ export async function GET() {
       {
         status: 'error',
         connected: false,
-        message: error instanceof Error ? error.message : 'Unknown error',
+        message: 'Request failed',
         timestamp: new Date().toISOString(),
       },
       { status: 500 }

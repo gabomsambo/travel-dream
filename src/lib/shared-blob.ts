@@ -106,7 +106,7 @@ export async function releaseBlobIfUnreferenced(
     if (isPrivateBlobUrl(url)) await deleteTikTokPrivateBlob(url);
     else await del(url);
   } catch (cleanupError) {
-    console.warn(`${logPrefix} Failed to delete blob ${url}:`, cleanupError);
+    console.warn(`${logPrefix} Failed to delete blob:`, cleanupError instanceof Error ? cleanupError.name : 'unknown error');
   }
 }
 
@@ -213,6 +213,6 @@ export async function releaseBlobIfUnreferencedByAnyTenant(
     if (isPrivateBlobUrl(url)) await deleteTikTokPrivateBlob(url);
     else await del(url);
   } catch (cleanupError) {
-    console.warn(`${logPrefix} Failed to delete blob ${url}:`, cleanupError);
+    console.warn(`${logPrefix} Failed to delete blob:`, cleanupError instanceof Error ? cleanupError.name : 'unknown error');
   }
 }

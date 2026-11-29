@@ -36,7 +36,7 @@ export async function POST() {
     }
     console.error('[Dev Trigger] Error:', error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Dev trigger failed' },
+      { error: 'Request failed' },
       { status: 500 }
     );
   }

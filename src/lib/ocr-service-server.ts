@@ -1,11 +1,21 @@
-import { exec } from 'child_process';
+import { execFile } from 'child_process';
 import { promisify } from 'util';
+import { randomUUID } from 'crypto';
 import * as sharpImport from 'sharp';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
+
+export async function runTesseract(
+  imagePath: string,
+  outputBase: string,
+  language: string,
+  pageSegMode: number,
+): Promise<void> {
+  await execFileAsync('tesseract', [imagePath, outputBase, '-l', language, '--psm', String(pageSegMode)]);
+}
 
 export interface OCRResult {
   text: string;
@@ -38,7 +48,7 @@ export class OCRServiceServer {
 
   async checkTesseractAvailability(): Promise<boolean> {
     try {
-      await execAsync('tesseract --version');
+      await execFileAsync('tesseract', ['--version']);
       this.isNativeTesseractAvailable = true;
       console.log('[OCR] Native tesseract command available');
       return true;
@@ -63,7 +73,7 @@ export class OCRServiceServer {
       let ocrResult: OCRResult;
 
       if (this.isNativeTesseractAvailable) {
-        ocrResult = await this.processWithNativeTesseract(preprocessedBuffer, fileName);
+        ocrResult = await this.processWithNativeTesseract(preprocessedBuffer);
       } else {
         throw new Error('Native tesseract not available. Please install tesseract-ocr.');
       }
@@ -80,19 +90,18 @@ export class OCRServiceServer {
     }
   }
 
-  private async processWithNativeTesseract(imageBuffer: Buffer, fileName: string): Promise<OCRResult> {
+  private async processWithNativeTesseract(imageBuffer: Buffer): Promise<OCRResult> {
     const tempDir = os.tmpdir();
-    const tempImagePath = path.join(tempDir, `ocr_${Date.now()}_${fileName}.png`);
-    const tempOutputBase = path.join(tempDir, `ocr_${Date.now()}_output`);
+    const tempId = randomUUID();
+    const tempImagePath = path.join(tempDir, `ocr_${tempId}.png`);
+    const tempOutputBase = path.join(tempDir, `ocr_${tempId}_output`);
     const tempOutputFile = `${tempOutputBase}.txt`;
 
     try {
       await fs.writeFile(tempImagePath, imageBuffer);
 
-      const cmd = `tesseract "${tempImagePath}" "${tempOutputBase}" -l ${this.config.language} --psm ${this.config.pageSegMode}`;
-      console.log(`[OCR] Running: ${cmd}`);
-
-      await execAsync(cmd);
+      console.log('[OCR] Running tesseract');
+      await runTesseract(tempImagePath, tempOutputBase, this.config.language, this.config.pageSegMode);
 
       const text = await fs.readFile(tempOutputFile, 'utf-8');
 

@@ -77,7 +77,7 @@ export async function GET(
       {
         status: 'error',
         message: 'Failed to export CSV',
-        error: error instanceof Error ? error.message : 'Unknown error',
+        error: 'Request failed',
       },
       { status: 500 }
     );

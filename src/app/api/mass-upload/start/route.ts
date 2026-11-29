@@ -10,7 +10,7 @@ import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 export const runtime = 'nodejs';
 
 const StartSchema = z.object({
-  sessionId: z.string().min(1),
+  sessionId: z.string().max(500).min(1),
 });
 
 export async function POST(request: NextRequest) {
@@ -101,7 +101,7 @@ export async function POST(request: NextRequest) {
     }
     console.error('[Mass Upload Start] Error:', error);
     return NextResponse.json(
-      { status: 'error', message: error instanceof Error ? error.message : 'Failed to start processing', timestamp: new Date().toISOString() },
+      { status: 'error', message: 'Request failed', timestamp: new Date().toISOString() },
       { status: 500 }
     );
   }

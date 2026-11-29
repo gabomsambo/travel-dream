@@ -271,6 +271,37 @@ describe('public credential email verification', () => {
     await expect(authorizeCredentials('legacy@example.com', 'legacy password')).resolves.toBeTruthy();
   });
 
+  it('keeps an already-linked Google sign-in working for a legacy credentials account', async () => {
+    const legacyHash = await bcrypt.hash('legacy password', 10);
+    const [legacy] = await db.insert(users)
+      .values({ email: 'linked-legacy@example.com', name: 'Linked Legacy', hashedPassword: legacyHash })
+      .returning();
+    await db.insert(accounts).values({
+      userId: legacy.id,
+      type: 'oidc',
+      provider: 'google',
+      providerAccountId: 'google-legacy-link',
+    });
+
+    expect(await resolveGoogleSignIn('Linked-Legacy@Example.com', googleAccount('google-legacy-link'), true)).toBe(true);
+
+    const linked = await db.select().from(accounts).where(eq(accounts.userId, legacy.id));
+    expect(linked).toHaveLength(1);
+    expect(linked[0]).toMatchObject({
+      userId: legacy.id,
+      provider: 'google',
+      providerAccountId: 'google-legacy-link',
+    });
+    expect(await account('linked-legacy@example.com')).toMatchObject({
+      id: legacy.id,
+      emailVerified: null,
+      hashedPassword: legacyHash,
+    });
+    await expect(authorizeCredentials('linked-legacy@example.com', 'legacy password')).resolves.toMatchObject({
+      id: legacy.id,
+    });
+  });
+
   it('lets a returning Google-only account through even before its email is verified', async () => {
     const [googleUser] = await db.insert(users)
       .values({ email: 'google-only@example.com', name: 'Google Only' })

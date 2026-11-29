@@ -154,10 +154,8 @@ export async function verifyCredentialsEmail(
   return 'verified';
 }
 
-/** Link a Google account to an existing user, unless it is already linked. */
-async function linkGoogleAccount(userId: string, account: Account): Promise<void> {
-  if (account.type !== 'oauth' && account.type !== 'oidc') return;
-  const type = account.type;
+/** The user this provider account is already linked to, if any. */
+async function linkedUserId(account: Account): Promise<string | undefined> {
   const [linked] = await db.select({ userId: accounts.userId })
     .from(accounts)
     .where(and(
@@ -165,7 +163,14 @@ async function linkGoogleAccount(userId: string, account: Account): Promise<void
       eq(accounts.providerAccountId, account.providerAccountId),
     ))
     .limit(1);
-  if (linked) return;
+  return linked?.userId;
+}
+
+/** Link a Google account to an existing user, unless it is already linked. */
+async function linkGoogleAccount(userId: string, account: Account): Promise<void> {
+  if (account.type !== 'oauth' && account.type !== 'oidc') return;
+  const type = account.type;
+  if (await linkedUserId(account)) return;
 
   await db.insert(accounts).values({
     userId,
@@ -190,9 +195,10 @@ async function linkGoogleAccount(userId: string, account: Account): Promise<void
  * - Pending sign-up for the address: discard it, since it never logged in.
  * - Verified credentials account: link Google to it so both sign-ins reach the
  *   same account and the password keeps working.
- * - Legacy credentials account from before verification existed: refuse the
- *   sign-in, so no second row can be created for a differently-cased address
- *   and its password keeps working.
+ * - Legacy credentials account from before verification existed: refuse an
+ *   unlinked sign-in, so no second row can be created for a differently-cased
+ *   address and its password keeps working. An account this Google sign-in is
+ *   already linked to keeps working, so an existing link is never revoked.
  * - Google-only account (no password): let the already-linked sign-in continue.
  *
  * A Google profile that does not assert `email_verified` may not take over an
@@ -218,7 +224,8 @@ export async function resolveGoogleSignIn(
     await linkGoogleAccount(user.id, account);
     return true;
   }
-  return user.hashedPassword === null;
+  if (user.hashedPassword === null) return true;
+  return (await linkedUserId(account)) === user.id;
 }
 
 /**

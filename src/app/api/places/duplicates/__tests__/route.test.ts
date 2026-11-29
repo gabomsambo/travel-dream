@@ -494,7 +494,8 @@ describe('/api/places/duplicates', () => {
 
       expect(response.status).toBe(500)
       expect(data.status).toBe('error')
-      expect(data.message).toBe('Database connection failed')
+      expect(data.message).toBe('Request failed')
+      expect(data.message).not.toContain('Database connection failed')
     })
 
     it('handles duplicate detection algorithm errors', async () => {

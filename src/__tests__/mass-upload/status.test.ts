@@ -419,6 +419,7 @@ describe('GET /api/mass-upload/status', () => {
     expect(res.status).toBe(500);
     const data = await res.json();
     expect(data.status).toBe('error');
-    expect(data.message).toContain('DB connection lost');
+    expect(data.message).toBe('Request failed');
+    expect(data.message).not.toContain('DB connection lost');
   });
 });

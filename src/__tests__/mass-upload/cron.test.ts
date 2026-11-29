@@ -156,6 +156,6 @@ describe('GET /api/mass-upload/cron', () => {
 
     const res = await GET(cronRequest());
     expect(res.status).toBe(500);
-    expect((await res.json()).error).toBe('database unreachable');
+    expect((await res.json()).error).toBe('Request failed');
   });
 });

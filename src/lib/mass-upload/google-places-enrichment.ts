@@ -60,8 +60,8 @@ export class GooglePlacesUnavailableError extends Error {
 // ─── Service Class ────────────────────────────────────────────────────────────
 
 /**
- * Keyed by name|city|country and holding the in-flight promise, so parallel
- * lanes asking for the same place share one lookup instead of racing.
+ * Keyed by name|city|country|address and holding the in-flight promise, so
+ * parallel lanes asking for the same place share one lookup instead of racing.
  */
 type LookupCache = Map<string, Promise<GoogleEnrichmentResult | null>>;
 
@@ -79,9 +79,9 @@ export class GooglePlacesEnrichmentService {
   // ── Public API ──────────────────────────────────────────────────────────────
 
   /**
-   * Enrich a screenshot's places. Runs `ENRICH_CONCURRENCY` lookups at a time and
+   * Enrich a source's places. Runs `ENRICH_CONCURRENCY` lookups at a time and
    * preserves input order. Throws `GooglePlacesUnavailableError` if Google itself
-   * is unavailable, so the caller can retry the screenshot instead of persisting
+   * is unavailable, so the caller can retry the source instead of persisting
    * half-enriched places.
    */
   async enrichPlaces(

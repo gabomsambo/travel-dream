@@ -18,7 +18,7 @@ const UpdateCollectionSchema = z.object({
     minRating: z.number().optional(),
     hasCoords: z.boolean().optional(),
   }).nullable().optional(),
-  coverImageUrl: z.string().max(500).nullable().optional(),
+  coverImageUrl: z.string().max(2048).nullable().optional(),
 });
 
 export async function GET(

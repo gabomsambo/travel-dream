@@ -20,9 +20,9 @@ const ReservationSchema = z.preprocess(dropEmpty, z.object({
   partySize: z.number().int().positive().optional(),
   bookingPlatform: z.string().max(500).optional(),
   bookingUrl: httpUrlSchema.optional(),
-  specialRequests: z.string().max(500).optional(),
+  specialRequests: z.string().max(1000).optional(),
   totalCost: z.string().max(500).optional(),
-  notes: z.string().max(500).optional(),
+  notes: z.string().max(1000).optional(),
 }));
 
 export async function POST(

@@ -7,14 +7,22 @@ import { isGooglePhotoName } from '@/lib/google-photo-name';
 
 export const runtime = 'nodejs';
 
+const MAX_URL_LENGTH = 2048;
+
+const boundedText = (max: number) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' ? value.slice(0, max) : value),
+    z.string().max(max),
+  );
+
 const GoogleAttributionSchema = z.object({
   kind: z.literal('google_places'),
   authorAttributions: z
     .array(
       z.object({
-        displayName: z.string().max(500),
-        uri: z.string().max(500),
-        photoUri: z.string().max(500).optional(),
+        displayName: boundedText(500),
+        uri: z.string().max(MAX_URL_LENGTH),
+        photoUri: z.string().max(MAX_URL_LENGTH).optional(),
       }),
     )
     .default([]),
@@ -22,17 +30,17 @@ const GoogleAttributionSchema = z.object({
 
 const WikimediaAttributionSchema = z.object({
   kind: z.literal('wikimedia'),
-  authorText: z.string().max(500),
-  licenseShortName: z.string().max(500),
-  licenseUrl: z.string().max(500),
-  descriptionUrl: z.string().max(500),
+  authorText: boundedText(2000),
+  licenseShortName: boundedText(500),
+  licenseUrl: z.string().max(MAX_URL_LENGTH),
+  descriptionUrl: z.string().max(MAX_URL_LENGTH),
 });
 
 const PexelsAttributionSchema = z.object({
   kind: z.literal('pexels'),
-  photographer: z.string().max(500),
-  photographerUrl: z.string().max(500),
-  photoUrl: z.string().max(500),
+  photographer: boundedText(500),
+  photographerUrl: z.string().max(MAX_URL_LENGTH),
+  photoUrl: z.string().max(MAX_URL_LENGTH),
 });
 
 const AttributionSchema = z.discriminatedUnion('kind', [
@@ -43,13 +51,13 @@ const AttributionSchema = z.discriminatedUnion('kind', [
 
 const BodySchema = z.object({
   source: z.enum(['google_places', 'wikimedia', 'pexels']),
-  sourceId: z.string().max(500).min(1),
-  thumbnailUrl: z.string().max(500).url().nullable(),
-  fullUrl: z.string().max(500).url().nullable(),
+  sourceId: z.string().max(MAX_URL_LENGTH).min(1),
+  thumbnailUrl: z.string().max(MAX_URL_LENGTH).url().nullable(),
+  fullUrl: z.string().max(MAX_URL_LENGTH).url().nullable(),
   width: z.number().nullable(),
   height: z.number().nullable(),
   attribution: AttributionSchema,
-  caption: z.string().max(500).optional(),
+  caption: boundedText(4000).optional(),
   primary: z.enum(['if-first', 'always']).optional(),
 }).superRefine((body, ctx) => {
   if (body.source === 'google_places' && !isGooglePhotoName(body.sourceId)) {

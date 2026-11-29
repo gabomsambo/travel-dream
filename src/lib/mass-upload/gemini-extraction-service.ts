@@ -14,13 +14,16 @@ const MAX_LIST_ITEMS = 20;
 const MAX_LIST_ITEM_LENGTH = 120;
 const MAX_NAME_LENGTH = 200;
 const MAX_RESPONSE_PLACES = 100;
-const GeminiResponseSchema = z.object({
-  places: z.preprocess(
-    (value) => (Array.isArray(value) ? value : []),
-    z.array(z.unknown()).max(MAX_RESPONSE_PLACES)
-  ),
-  imageContext: z.unknown().optional(),
-});
+const GeminiResponseSchema = z.preprocess(
+  (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {}),
+  z.object({
+    places: z.preprocess(
+      (value) => (Array.isArray(value) ? value : []),
+      z.array(z.unknown()).max(MAX_RESPONSE_PLACES)
+    ),
+    imageContext: z.unknown().optional(),
+  })
+);
 
 // ─── Prompt (verbatim from scripts/test-extraction-pipeline.ts) ──────────────
 

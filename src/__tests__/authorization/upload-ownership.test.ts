@@ -23,37 +23,14 @@ jest.mock('@/lib/db-utils', () => ({
 
 jest.mock('@/lib/db-mutations', () => ({
   createSource: jest.fn().mockResolvedValue({ id: 'src_test-new' }),
-  batchCreatePlacesFromExtractions: jest.fn().mockResolvedValue([]),
-}));
-
-jest.mock('@/lib/llm-extraction-service', () => ({
-  llmExtractionService: {
-    initialize: jest.fn().mockResolvedValue(undefined),
-    updateConfig: jest.fn(),
-    batchExtract: jest.fn().mockResolvedValue({ success: true, results: [] }),
-  },
-}));
-
-jest.mock('@/lib/ocr-service-server', () => ({
-  ocrServiceServer: {
-    processImageBuffer: jest.fn().mockResolvedValue({
-      text: 'short',
-      confidence: 0.9,
-      processingTime: 5,
-    }),
-  },
-  OCRServiceServer: {
-    validateImageBuffer: jest.fn().mockReturnValue({ isValid: true }),
-  },
 }));
 
 // ── Imports (after mocks) ──────────────────────────────────────────────
-import { POST as PROCESS_POST, GET as PROCESS_GET } from '@/app/api/upload/process/route';
+import { GET as PROCESS_GET } from '@/app/api/upload/process/route';
 import { POST as BLOB_COMPLETE_POST } from '@/app/api/upload/blob-complete/route';
 import { db } from '@/db';
 import { requireAuthForApi } from '@/lib/auth-helpers';
 import { createSource } from '@/lib/db-mutations';
-import { ocrServiceServer } from '@/lib/ocr-service-server';
 import { createMockUser, createMockSession, createMockSource } from '../helpers/mass-upload-helpers';
 import { mockSelect, mockUpdate, whereMentions } from '../helpers/authz-helpers';
 
@@ -65,7 +42,6 @@ const mockDb = db as unknown as {
 };
 const mockRequireAuth = requireAuthForApi as jest.MockedFunction<typeof requireAuthForApi>;
 const mockCreateSource = createSource as jest.Mock;
-const mockOcr = ocrServiceServer.processImageBuffer as jest.Mock;
 
 const CALLER = createMockUser({ id: 'user_caller' });
 const VICTIM_ID = 'user_victim';
@@ -78,75 +54,6 @@ function jsonRequest(url: string, body: Record<string, unknown>) {
     body: JSON.stringify(body),
   }) as never;
 }
-
-describe('POST /api/upload/process', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-    mockRequireAuth.mockResolvedValue(CALLER);
-    mockDb.update.mockImplementation(() => mockUpdate());
-    global.fetch = jest.fn().mockResolvedValue({
-      ok: true,
-      arrayBuffer: async () => new ArrayBuffer(8),
-    }) as unknown as typeof fetch;
-  });
-
-  it('rejects unauthenticated request', async () => {
-    mockRequireAuth.mockRejectedValue(new Error('Unauthorized'));
-
-    const res = await PROCESS_POST(
-      jsonRequest('http://localhost:3000/api/upload/process', { sourceIds: ['src_test-1'] })
-    );
-
-    expect(res.status).toBe(401);
-  });
-
-  it("returns 404 for another user's sourceId and never runs OCR", async () => {
-    // Ownership-scoped lookup matches nothing for a non-owner
-    const select = mockSelect([]);
-    mockDb.select.mockReturnValue(select.chain);
-
-    const res = await PROCESS_POST(
-      jsonRequest('http://localhost:3000/api/upload/process', { sourceIds: ['src_victim-1'] })
-    );
-    const data = await res.json();
-
-    expect(res.status).toBe(404);
-    // Existence is not leaked: same shape as a genuinely unknown id
-    expect(data.message).toBe('Source not found');
-    expect(mockOcr).not.toHaveBeenCalled();
-    expect(global.fetch).not.toHaveBeenCalled();
-  });
-
-  it('scopes the source lookup to the calling user', async () => {
-    const select = mockSelect([]);
-    mockDb.select.mockReturnValue(select.chain);
-
-    await PROCESS_POST(
-      jsonRequest('http://localhost:3000/api/upload/process', { sourceIds: ['src_victim-1'] })
-    );
-
-    expect(select.conditions).toHaveLength(1);
-    expect(whereMentions(select.conditions[0], CALLER.id)).toBe(true);
-    expect(whereMentions(select.conditions[0], 'src_victim-1')).toBe(true);
-  });
-
-  it('still OCRs the source for its owner', async () => {
-    const select = mockSelect([
-      createMockSource({ id: 'src_test-1', userId: CALLER.id, uri: BLOB_URL }),
-    ]);
-    mockDb.select.mockReturnValue(select.chain);
-
-    const res = await PROCESS_POST(
-      jsonRequest('http://localhost:3000/api/upload/process', { sourceIds: ['src_test-1'] })
-    );
-    const data = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(data.status).toBe('success');
-    expect(data.summary.successful).toBe(1);
-    expect(mockOcr).toHaveBeenCalledTimes(1);
-  });
-});
 
 describe('GET /api/upload/process', () => {
   beforeEach(() => {

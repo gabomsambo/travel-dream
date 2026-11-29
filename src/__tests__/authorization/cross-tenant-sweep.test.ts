@@ -761,61 +761,6 @@ const ROUTES: Record<string, Partial<Record<Method, Entry>>> = {
     POST: { exempt: 'Parses an uploaded CSV/XLSX into a preview; takes no id and touches no table.' },
   },
 
-  // --- LLM processing ------------------------------------------------------
-  'llm-process': {
-    POST: [
-      {
-        name: 'by sourceIds',
-        slots: ['source'],
-        request: (t) => ({ url: `${API}/llm-process`, body: { sourceIds: [t.source] } }),
-        ownerWritesNothing: 'Extraction is mocked to return nothing, so there is nothing to store.',
-        ownerReaches: () => expect(llmExtractionService.batchExtract).toHaveBeenCalled(),
-      },
-      {
-        name: 'by sessionId',
-        slots: ['session'],
-        request: (t) => ({ url: `${API}/llm-process`, body: { sessionId: t.session } }),
-        ownerWritesNothing: 'Extraction is mocked to return nothing, so there is nothing to store.',
-        ownerReaches: () => expect(llmExtractionService.batchExtract).toHaveBeenCalled(),
-      },
-      {
-        ...PLANTED_IN_OWN_SESSION,
-        request: (t) => ({ url: `${API}/llm-process`, body: { sessionId: t.session } }),
-        ownerWritesNothing: 'Extraction is mocked to return nothing, so there is nothing to store.',
-        ownerReaches: () => expect(llmExtractionService.batchExtract).toHaveBeenCalled(),
-      },
-    ],
-    GET: { slots: [], request: () => ({ url: `${API}/llm-process` }) },
-  },
-  'llm-process/batch': {
-    POST: [
-      {
-        slots: ['session'],
-        request: (t) => ({ url: `${API}/llm-process/batch`, body: { sessionIds: [t.session] } }),
-        ownerWritesNothing: 'Extraction is mocked to return nothing, so there is nothing to store.',
-        ownerReaches: () => expect(llmExtractionService.batchExtract).toHaveBeenCalled(),
-      },
-      {
-        ...PLANTED_IN_OWN_SESSION,
-        request: (t) => ({ url: `${API}/llm-process/batch`, body: { sessionIds: [t.session] } }),
-        ownerWritesNothing: 'Extraction is mocked to return nothing, so there is nothing to store.',
-        ownerReaches: () => expect(llmExtractionService.batchExtract).toHaveBeenCalled(),
-      },
-    ],
-    GET: { slots: [], request: () => ({ url: `${API}/llm-process/batch` }) },
-  },
-  'llm-process/status': {
-    GET: {
-      slots: ['session'],
-      request: (t) => ({ url: `${API}/llm-process/status?sessionId=${t.session}` }),
-      refuses: [200],
-      because:
-        'The sessionId is an opaque filter over the caller\'s own in-memory queue entries, not a session ' +
-        'lookup; a foreign value matches nothing and the 200 carries no session data.',
-    },
-    OPTIONS: { exempt: 'CORS preflight; returns static headers and reads nothing.' },
-  },
-
   // --- mass upload ---------------------------------------------------------
   'mass-upload/cancel': {
     POST: [
@@ -1340,10 +1285,6 @@ const ROUTES: Record<string, Partial<Record<Method, Entry>>> = {
     },
   },
   'upload/process': {
-    POST: {
-      slots: ['source'],
-      request: (t) => ({ url: `${API}/upload/process`, body: { sourceIds: [t.source] } }),
-    },
     GET: { slots: ['source'], request: (t) => ({ url: `${API}/upload/process?sourceId=${t.source}` }) },
   },
   'upload/sessions': {

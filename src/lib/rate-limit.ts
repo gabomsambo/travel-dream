@@ -36,8 +36,6 @@ const RATE_LIMIT_TIERS: Record<RateLimitTier, RateLimitConfig> = {
 
 const ROUTE_TIERS: Record<string, RateLimitTier> = {
   '/api/auth/register': 'auth',
-  '/api/llm-process': 'strict',
-  '/api/upload/process': 'strict',
   // These were covered by a blanket '/api/upload' prefix entry alongside the now
   // deleted bare /api/upload route. Listed explicitly so removing that entry did
   // not silently drop them to the default 'relaxed' tier. Order matters:

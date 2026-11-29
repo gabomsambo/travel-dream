@@ -16,9 +16,10 @@ says "Couldn't read TikTok").
 | `inbox-shared-duplicate-mobile.jpeg` | Sharing a post that is already saved: the "already in your Inbox" notice, the card highlighted. |
 | `share-target-confirm-mobile.jpeg` | The one-tap confirm page `/share-target` shows for any arrival that is not a share-sheet launch (this capture is a link from another site). |
 
-This signed-out capture predates the one-tap confirm after login: today an arrival without the
-manifest's `src=pwa` marker shows `/share-target/confirm`, and the Inbox card above follows that
-tap. A launch carrying the marker saves on the GET in one step, including the return from `/login`.
+This signed-out capture predates the one-tap confirm after login: today an arrival that lacks
+the manifest's `src=pwa` marker or same-origin-or-cold-start `Sec-Fetch-Site` shows
+`/share-target/confirm`, and the Inbox card above follows that tap. A launch carrying both
+saves on the GET in one step, including the return from `/login`.
 
 Endpoint checks against the same server (`curl`, with a token created on the page above):
 

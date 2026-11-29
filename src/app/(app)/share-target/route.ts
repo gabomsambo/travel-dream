@@ -14,12 +14,14 @@ import { checkRateLimit, getClientIdentifier } from '@/lib/rate-limit';
  * the query (marker included) intact. The confirm page is only for arrivals
  * without the marker; its button POSTs here and lands on the link in the Inbox.
  *
- * A GET that writes is what the share-target spec asks for, so a request that
- * carries the manifest's `src=pwa` marker saves straight away, whether the
- * installed app was cold-started or already open (and so returns a same-origin
- * Referer). Arrivals without the marker — a plain link, another site, or a
- * request with no marker — get the confirm page. The confirm page's POST saves
- * only when it is signed in and same-origin.
+ * A GET that writes is what the share-target spec asks for, so a request saves
+ * straight away only when it carries the manifest's `src=pwa` marker *and* its
+ * fetch metadata says the navigation came from the installed app or this site
+ * (`Sec-Fetch-Site: none` on a cold start, `same-origin` when the app is already
+ * open). The marker alone is a query value any page can add, so it is never
+ * enough on its own. Everything else — a plain link, another site, a same-site
+ * subdomain, or a browser that sends no fetch metadata — gets the confirm page.
+ * The confirm page's POST saves only when it is signed in and same-origin.
  */
 
 export const runtime = 'nodejs';
@@ -47,6 +49,11 @@ function isSameOrigin(request: NextRequest): boolean {
   if (request.headers.get('sec-fetch-site') === 'same-origin') return true;
   const origin = request.headers.get('origin');
   return origin !== null && origin === request.nextUrl.origin;
+}
+
+function isInstalledShareNavigation(request: NextRequest): boolean {
+  const site = request.headers.get('sec-fetch-site');
+  return site === 'none' || site === 'same-origin';
 }
 
 function formValue(form: FormData, key: string): string | undefined {
@@ -80,10 +87,12 @@ export async function GET(request: NextRequest) {
   });
   if (!sharedUrl) return go(request, inboxWith('missing'));
 
-  // `src=pwa` is the manifest marker for a share launched from the installed
-  // app. The GET is authenticated, so it only ever saves the signed-in user's
-  // own share; arrivals without the marker still get an explicit tap.
-  if (params.get('src') !== 'pwa') return go(request, confirmWith(sharedUrl));
+  // `src=pwa` is the manifest marker, but it is only a query value, so it saves
+  // in one step only alongside fetch metadata that a cross-site navigation
+  // cannot produce. Arrivals without both still get an explicit tap.
+  if (params.get('src') !== 'pwa' || !isInstalledShareNavigation(request)) {
+    return go(request, confirmWith(sharedUrl));
+  }
 
   return saveAndGo(request, user.id, sharedUrl);
 }

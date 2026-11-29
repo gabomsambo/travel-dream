@@ -189,16 +189,28 @@ describe('GET /share-target', () => {
   });
 
   it.each([
-    ['a same-origin Referer from another page of this site', 'same-origin', 'navigate', 'https://tabi.test/library'],
-    ['cross-site metadata', 'cross-site', 'navigate', undefined],
-    ['no fetch metadata', null, undefined, undefined],
-  ] as const)('saves a marked installed-app request even with %s', async (_label, site, mode, referer) => {
+    ['a cold start with no fetch metadata site', 'none'],
+    ['a page of this site', 'same-origin'],
+  ] as const)('saves a marked installed-app request from %s', async (_label, site) => {
     const before = await aliceLinkCount();
-    const res = await open({ src: 'pwa', text: POST_URL }, site, mode, referer);
+    const res = await open({ src: 'pwa', text: POST_URL }, site, 'navigate');
     expect(res.status).toBe(303);
     expect(res.location?.pathname).toBe('/inbox');
     expect(res.location?.searchParams.get('shared')).toBe('saved');
     expect(await aliceLinkCount()).toBe(before + 1);
+  });
+
+  it.each([
+    ['another site', 'cross-site'],
+    ['a sibling subdomain', 'same-site'],
+    ['a browser that sends no fetch metadata', null],
+  ] as const)('asks for a tap for a marked installed-app request from %s', async (_label, site) => {
+    const before = await aliceLinkCount();
+    const res = await open({ src: 'pwa', text: POST_URL }, site, 'navigate');
+    expect(res.status).toBe(303);
+    expect(res.location?.pathname).toBe('/share-target/confirm');
+    expect(res.location?.searchParams.get('url')).toBe(POST_URL);
+    expect(await aliceLinkCount()).toBe(before);
   });
 
   it('saves into the signed-in user\'s own Inbox only', async () => {

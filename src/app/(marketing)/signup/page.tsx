@@ -54,7 +54,13 @@ function SignupForm() {
 
   const handleGoogleSignUp = async () => {
     setLoading(true)
-    await signIn("google", { callbackUrl })
+    setError("")
+    try {
+      await signIn("google", { callbackUrl })
+    } catch {
+      setError("Something went wrong. Please try again.")
+      setLoading(false)
+    }
   }
 
   return (

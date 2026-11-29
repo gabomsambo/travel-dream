@@ -31,7 +31,7 @@ import { db } from '@/db';
 import { accounts, users, verificationTokens } from '@/db/schema';
 import { waitForResponseFloor } from '@/lib/auth-timing';
 import { authorizeCredentials } from '@/lib/credentials-auth';
-import { reclaimLegacyCredentialsAccount, releasePendingRegistration } from '@/lib/email-verification';
+import { releasePendingRegistration, resolveGoogleSignIn } from '@/lib/email-verification';
 import { POST as register } from '@/app/api/auth/register/route';
 import { POST as resend } from '@/app/api/auth/resend-verification/route';
 import { POST as verify } from '@/app/api/auth/verify-email/route';
@@ -226,59 +226,77 @@ describe('public credential email verification', () => {
     await expect(authorizeCredentials('old@example.com', 'legacy password')).resolves.toBeTruthy();
   });
 
-  it('reclaims a legacy credentials account for the address owner signing in with verified Google', async () => {
-    const legacyHash = await bcrypt.hash('legacy password', 10);
-    await db.insert(users).values({ email: 'takeover@example.com', name: 'Legacy', hashedPassword: legacyHash });
-    // The operator kept legacy accounts logging in until a reclaim happens.
-    await expect(authorizeCredentials('takeover@example.com', 'legacy password')).resolves.toBeTruthy();
+  it('links Google to a verified credentials account so both sign-ins share one account', async () => {
+    const verifiedHash = await bcrypt.hash('verified password', 10);
+    const [verified] = await db.insert(users)
+      .values({ email: 'verified@example.com', hashedPassword: verifiedHash, emailVerified: new Date() })
+      .returning();
 
-    expect(await reclaimLegacyCredentialsAccount('Takeover@Example.com', googleAccount('google-owner-1'))).toBe(true);
+    expect(await resolveGoogleSignIn('Verified@Example.com', googleAccount('google-verified'), true)).toBe(true);
 
-    const reclaimed = await account('takeover@example.com');
-    expect(reclaimed.emailVerified).toBeInstanceOf(Date);
-    expect(reclaimed.hashedPassword).toBeNull();
-    const linked = await db.select().from(accounts).where(eq(accounts.userId, reclaimed.id));
+    const linked = await db.select().from(accounts).where(eq(accounts.userId, verified.id));
     expect(linked).toHaveLength(1);
     expect(linked[0]).toMatchObject({
-      userId: reclaimed.id,
+      userId: verified.id,
       provider: 'google',
-      providerAccountId: 'google-owner-1',
+      providerAccountId: 'google-verified',
     });
-
-    // The password whoever registered the row first set no longer works.
-    await expect(authorizeCredentials('takeover@example.com', 'legacy password')).rejects.toThrow('Invalid email or password');
-  });
-
-  it('does not link a verified credentials account to Google', async () => {
-    const verifiedHash = await bcrypt.hash('verified password', 10);
-    await db.insert(users).values({ email: 'verified@example.com', hashedPassword: verifiedHash, emailVerified: new Date() });
-
-    expect(await reclaimLegacyCredentialsAccount('verified@example.com', googleAccount('google-verified'))).toBe(false);
 
     const row = await account('verified@example.com');
     expect(row.hashedPassword).toBe(verifiedHash);
-    expect(await db.select().from(accounts).where(eq(accounts.userId, row.id))).toHaveLength(0);
-    await expect(authorizeCredentials('verified@example.com', 'verified password')).resolves.toBeTruthy();
-  });
-
-  it('does not link a legacy account that already has another OAuth account', async () => {
-    const legacyHash = await bcrypt.hash('legacy password', 10);
-    const [legacy] = await db.insert(users)
-      .values({ email: 'linked@example.com', hashedPassword: legacyHash })
-      .returning();
-    await db.insert(accounts).values({
-      userId: legacy.id,
-      type: 'oidc',
-      provider: 'github',
-      providerAccountId: 'github-1',
+    await expect(authorizeCredentials('verified@example.com', 'verified password')).resolves.toMatchObject({
+      id: verified.id,
     });
 
-    expect(await reclaimLegacyCredentialsAccount('linked@example.com', googleAccount('google-2'))).toBe(false);
+    // A second Google sign-in for the same account adds no duplicate link.
+    expect(await resolveGoogleSignIn('verified@example.com', googleAccount('google-verified'), true)).toBe(true);
+    expect(await db.select().from(accounts).where(eq(accounts.userId, verified.id))).toHaveLength(1);
+  });
 
-    expect((await account('linked@example.com')).hashedPassword).toBe(legacyHash);
-    const linked = await db.select().from(accounts).where(eq(accounts.userId, legacy.id));
-    expect(linked).toHaveLength(1);
-    expect(linked[0].provider).toBe('github');
+  it('leaves a legacy unverified account unlinked so its password still works', async () => {
+    const legacyHash = await bcrypt.hash('legacy password', 10);
+    const [legacy] = await db.insert(users)
+      .values({ email: 'takeover@example.com', name: 'Legacy', hashedPassword: legacyHash })
+      .returning();
+
+    expect(await resolveGoogleSignIn('Takeover@Example.com', googleAccount('google-owner-1'), true)).toBe(true);
+
+    const row = await account('takeover@example.com');
+    expect(row.emailVerified).toBeNull();
+    expect(row.hashedPassword).toBe(legacyHash);
+    expect(await db.select().from(accounts).where(eq(accounts.userId, legacy.id))).toHaveLength(0);
+    await expect(authorizeCredentials('takeover@example.com', 'legacy password')).resolves.toBeTruthy();
+  });
+
+  it('refuses a Google sign-in that does not prove the email when an account already exists', async () => {
+    const verifiedHash = await bcrypt.hash('verified password', 10);
+    const [verified] = await db.insert(users)
+      .values({ email: 'unproven@example.com', hashedPassword: verifiedHash, emailVerified: new Date() })
+      .returning();
+
+    expect(await resolveGoogleSignIn('unproven@example.com', googleAccount('google-unproven'), false)).toBe(false);
+
+    expect(await db.select().from(accounts).where(eq(accounts.userId, verified.id))).toHaveLength(0);
+    expect((await account('unproven@example.com')).hashedPassword).toBe(verifiedHash);
+  });
+
+  it('links nothing for an unproven Google profile with no existing account', async () => {
+    expect(await resolveGoogleSignIn('brand-new@example.com', googleAccount('google-new'), false)).toBe(true);
+
+    expect(await account('brand-new@example.com')).toBeUndefined();
+    const linked = await db.select().from(accounts)
+      .where(eq(accounts.providerAccountId, 'google-new'));
+    expect(linked).toHaveLength(0);
+  });
+
+  it('lets a verified Google sign-in take over a pending sign-up', async () => {
+    await signUp('googlepending@example.com', 'a long password');
+
+    expect(await resolveGoogleSignIn('GooglePending@Example.com', googleAccount('google-pending'), true)).toBe(true);
+
+    expect(await account('googlepending@example.com')).toBeUndefined();
+    expect(await db.select().from(verificationTokens)
+      .where(eq(verificationTokens.identifier, 'googlepending@example.com'))).toHaveLength(0);
   });
 
   it('resends without revealing whether an account exists, and invalidates the previous link', async () => {

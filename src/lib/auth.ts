@@ -8,7 +8,7 @@ import type { Adapter } from 'next-auth/adapters';
 import { authConfig } from './auth.config';
 import { normalizeEmail } from './auth-email';
 import { authorizeCredentials } from './credentials-auth';
-import { reclaimLegacyCredentialsAccount, releasePendingRegistration } from './email-verification';
+import { resolveGoogleSignIn } from './email-verification';
 
 /**
  * Full server-side NextAuth config: the edge-safe base from auth.config.ts plus
@@ -51,17 +51,14 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     // Needs the database, so it stays out of the edge config.
     async signIn({ user, account, profile }) {
       if (account?.provider === 'google' && user.email) {
-        // A pending email sign-up for this address would otherwise block Google
-        // with OAuthAccountNotLinked (accounts are not linked by email). Google
-        // has proven the address, and a pending row never logged in, so drop it
-        // and let Google create the account. A legacy credentials row instead
-        // keeps the account and hands it to the address's real owner.
-        if (profile?.email_verified === true) {
-          const released = await releasePendingRegistration(user.email);
-          if (!released) {
-            await reclaimLegacyCredentialsAccount(user.email, account);
-          }
-        }
+        // A pending sign-up is discarded and a verified credentials account is
+        // linked so both sign-ins share one account. Legacy rows stay unlinked.
+        const allowed = await resolveGoogleSignIn(
+          user.email,
+          account,
+          profile?.email_verified === true,
+        );
+        if (!allowed) return false;
 
         // Backfill a Google avatar onto an existing account.
         const [existingUser] = await db

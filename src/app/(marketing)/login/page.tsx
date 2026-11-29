@@ -31,17 +31,22 @@ function LoginForm() {
     const password = formData.get("password") as string
     setEmailToResend(email)
 
-    const result = await signIn("credentials", {
-      email,
-      password,
-      redirect: false,
-    })
+    try {
+      const result = await signIn("credentials", {
+        email,
+        password,
+        redirect: false,
+      })
 
-    if (result?.error) {
-      setError("Invalid email or password")
+      if (result?.error) {
+        setError("Invalid email or password")
+        setLoading(false)
+      } else {
+        router.push(callbackUrl)
+      }
+    } catch {
+      setError("Something went wrong. Please try again.")
       setLoading(false)
-    } else {
-      router.push(callbackUrl)
     }
   }
 
@@ -69,7 +74,13 @@ function LoginForm() {
 
   const handleGoogleSignIn = async () => {
     setLoading(true)
-    await signIn("google", { callbackUrl })
+    setError("")
+    try {
+      await signIn("google", { callbackUrl })
+    } catch {
+      setError("Something went wrong. Please try again.")
+      setLoading(false)
+    }
   }
 
   return (

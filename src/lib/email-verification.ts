@@ -154,50 +154,68 @@ export async function verifyCredentialsEmail(
   return 'verified';
 }
 
+/** Link a Google account to an existing user, unless it is already linked. */
+async function linkGoogleAccount(userId: string, account: Account): Promise<void> {
+  if (account.type !== 'oauth' && account.type !== 'oidc') return;
+  const type = account.type;
+  const [linked] = await db.select({ userId: accounts.userId })
+    .from(accounts)
+    .where(and(
+      eq(accounts.provider, account.provider),
+      eq(accounts.providerAccountId, account.providerAccountId),
+    ))
+    .limit(1);
+  if (linked) return;
+
+  await db.insert(accounts).values({
+    userId,
+    type,
+    provider: account.provider,
+    providerAccountId: account.providerAccountId,
+    refresh_token: account.refresh_token ?? null,
+    access_token: account.access_token ?? null,
+    expires_at: account.expires_at ?? null,
+    token_type: account.token_type ?? null,
+    scope: account.scope ?? null,
+    id_token: account.id_token ?? null,
+    session_state: typeof account.session_state === 'string' ? account.session_state : null,
+  });
+}
+
 /**
- * Hand a legacy credentials account (verified email NULL with an unprefixed
- * hash, created before verification existed) to the real owner of the address
- * when a verified Google sign-in arrives for it. In one transaction the Google
- * account is linked, the email marked verified, and the password cleared, so a
- * password set by whoever registered the row first stops working. Verified
- * rows and rows that already have any linked account are left to Auth.js.
+ * Decide what a Google sign-in does with an existing account for the same
+ * address, returning whether the sign-in may continue.
+ *
+ * - No account: let Auth.js create a new one.
+ * - Pending sign-up for the address: discard it, since it never logged in.
+ * - Verified credentials account: link Google to it so both sign-ins reach the
+ *   same account and the password keeps working.
+ * - Legacy account from before verification existed: leave it unlinked, so its
+ *   password keeps working and Auth.js answers OAuthAccountNotLinked.
+ *
+ * A Google profile that does not assert `email_verified` may not take over an
+ * existing account, so that sign-in is refused. Only Google is ever linked.
  */
-export async function reclaimLegacyCredentialsAccount(
+export async function resolveGoogleSignIn(
   emailInput: string,
   account: Account,
+  emailVerified: boolean,
 ): Promise<boolean> {
-  if (account.type !== 'oauth' && account.type !== 'oidc') return false;
-  const type = account.type;
-  const email = normalizeEmail(emailInput);
-  return db.transaction(async (tx) => {
-    const [user] = await tx.select().from(users).where(byEmail(email)).limit(1);
-    if (!user || user.emailVerified || !user.hashedPassword || isPendingAccount(user)) return false;
-
-    const [linked] = await tx.select({ userId: accounts.userId })
-      .from(accounts)
-      .where(eq(accounts.userId, user.id))
-      .limit(1);
-    if (linked) return false;
-
-    const now = new Date();
-    await tx.insert(accounts).values({
-      userId: user.id,
-      type,
-      provider: account.provider,
-      providerAccountId: account.providerAccountId,
-      refresh_token: account.refresh_token ?? null,
-      access_token: account.access_token ?? null,
-      expires_at: account.expires_at ?? null,
-      token_type: account.token_type ?? null,
-      scope: account.scope ?? null,
-      id_token: account.id_token ?? null,
-      session_state: typeof account.session_state === 'string' ? account.session_state : null,
-    });
-    await tx.update(users)
-      .set({ emailVerified: now, hashedPassword: null, updatedAt: now.toISOString() })
-      .where(and(eq(users.id, user.id), isNull(users.emailVerified), isNotNull(users.hashedPassword)));
+  if (account.provider !== 'google' || (account.type !== 'oauth' && account.type !== 'oidc')) {
     return true;
-  });
+  }
+  const email = normalizeEmail(emailInput);
+  const [user] = await db.select().from(users).where(byEmail(email)).limit(1);
+  if (!user) return true;
+  if (!emailVerified) return false;
+  if (isPendingAccount(user)) {
+    await releasePendingRegistration(email);
+    return true;
+  }
+  if (user.emailVerified) {
+    await linkGoogleAccount(user.id, account);
+  }
+  return true;
 }
 
 /**

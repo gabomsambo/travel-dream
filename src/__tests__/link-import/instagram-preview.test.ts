@@ -458,6 +458,17 @@ describe('Instagram share-link resolution', () => {
     expect(shareCache.get('BAMyqDSZOKl')).toEqual({ reason: 'blocked' });
   });
 
+  it('releases the leased slot when a guardrail write fails after the request', async () => {
+    const { resolve, guardrails } = resolver(
+      jest.fn(async () => response(null, 302, { location: '/challenge/' })),
+    );
+    guardrails.openBreaker.mockRejectedValueOnce(new Error('redis down'));
+    await expect(resolve(shareLink(), { userId: 'alice' })).resolves.toMatchObject({
+      resolution: { status: 'unresolved', error: 'fetch-failed' },
+    });
+    expect(guardrails.releaseRequestSlot).toHaveBeenCalledWith('slot-1');
+  });
+
   it('leases one global slot across share resolution and the preview read', async () => {
     const fetcher = jest.fn()
       .mockResolvedValueOnce(response(null, 302, { location: 'https://www.instagram.com/reel/REELfixture1/?igsh=abc123' }))

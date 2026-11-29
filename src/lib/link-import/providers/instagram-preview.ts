@@ -602,6 +602,17 @@ export function createInstagramShareResolver(deps: ShareResolverDeps = {}) {
     const guardrails = getGuardrails();
     if (!guardrails) return unresolved('fetch-failed');
     const shareToken = shareTokenFrom(link);
+    let heldSlotToken: string | undefined;
+    const releaseSlot = async (): Promise<void> => {
+      const token = heldSlotToken;
+      heldSlotToken = undefined;
+      if (!token) return;
+      try {
+        await guardrails.releaseRequestSlot(token);
+      } catch (error) {
+        console.warn('[Instagram Preview Provider] failed to release request slot:', error);
+      }
+    };
 
     try {
       if (shareToken) {
@@ -624,19 +635,13 @@ export function createInstagramShareResolver(deps: ShareResolverDeps = {}) {
       const remainingMs = () => deadline - now();
       const slot = await reserveRequestSlot(guardrails, true, sleep, remainingMs);
       if (!slot) return unresolved('fetch-failed');
-      const releaseSlot = async () => { await guardrails.releaseRequestSlot(slot); };
+      heldSlotToken = slot;
       const fail = async (error: LinkResolution['error']): Promise<InstagramShareResolution> => {
         await releaseSlot();
         return unresolved(error);
       };
       if (remainingMs() <= 0) return fail('fetch-failed');
-      let charged: AllowanceCheck;
-      try {
-        charged = await chargeDailyRequest(userId);
-      } catch (error) {
-        await releaseSlot();
-        throw error;
-      }
+      const charged = await chargeDailyRequest(userId);
       if (allowanceDenial(charged)) return fail('fetch-failed');
 
       for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -705,6 +710,7 @@ export function createInstagramShareResolver(deps: ShareResolverDeps = {}) {
       }
       return fail('hop-limit');
     } catch (error) {
+      await releaseSlot();
       console.warn('[Instagram Preview Provider] share link resolution failed:', error);
       return unresolved('fetch-failed');
     }

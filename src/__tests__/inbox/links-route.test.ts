@@ -205,6 +205,44 @@ describe('POST /api/inbox/links', () => {
     expect(releaseSlot).toHaveBeenCalledTimes(1);
   });
 
+  it('does not fail a saved link when releasing the share resolver slot fails', async () => {
+    const resolved = parseSocialLink('https://www.instagram.com/p/C8abcDEFghi/');
+    if (!resolved.supported) throw new Error('post fixture did not parse');
+    const releaseSlot = jest.fn(async () => {
+      throw new Error('redis down');
+    });
+    (resolveSocialShortLink as jest.Mock).mockResolvedValueOnce({
+      link: { ...resolved.link, originalUrl: 'https://www.instagram.com/share/p/BAMyqDSZOKl/' },
+      resolution: { status: 'resolved' },
+      heldSlot: 'slot-1',
+      releaseSlot,
+    });
+
+    const response = await save('https://www.instagram.com/share/p/BAMyqDSZOKl/');
+    expect(response.status).toBe(201);
+    expect(releaseSlot).toHaveBeenCalledTimes(1);
+    expect(await readCell("SELECT count(*) FROM sources WHERE user_id = ? AND type = 'url'", [ALICE.id])).toBe(1);
+  });
+
+  it('does not make a TikTok save wait for the shared request slot', async () => {
+    const first = await save(CANONICAL_VIDEO);
+    const second = await save(CANONICAL_VIDEO);
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(200);
+    expect(enrichLinkDetails).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ platform: 'tiktok', kind: 'tiktok-video' }),
+      undefined,
+      { userId: ALICE.id },
+    );
+    expect(enrichLinkDetails).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ platform: 'tiktok', kind: 'tiktok-video' }),
+      undefined,
+      { userId: ALICE.id },
+    );
+  });
+
   it('keeps an unresolved Instagram share link without inventing a postId from its token', async () => {
     const response = await save('https://www.instagram.com/share/p/BAMyqDSZOKl/');
     const body = await response.json() as { sourceId: string };

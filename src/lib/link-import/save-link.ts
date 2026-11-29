@@ -12,6 +12,7 @@ import { dispatchProcessors } from '@/lib/mass-upload/dispatch';
 import type {
   CanonicalSocialLink,
   LinkDetails,
+  LinkProviderContext,
   LinkProviderRecord,
   LinkResolution,
   LinkSourceMeta,
@@ -105,6 +106,15 @@ function fillLinkDetails(prior: LinkDetails | undefined, next: LinkDetails): Lin
     }
   }
   return merged;
+}
+
+function enrichmentContext(
+  userId: string,
+  link: CanonicalSocialLink,
+  heldSlot?: string,
+): LinkProviderContext {
+  if (link.platform !== 'instagram') return { userId };
+  return { userId, waitForSlot: true, ...(heldSlot ? { heldSlot } : {}) };
 }
 
 function providerHasDetails(record: LinkProviderRecord): boolean {
@@ -278,11 +288,11 @@ async function refreshExistingLink(
   caption: string | undefined,
   heldSlot?: string,
 ): Promise<{ source: SourceRow; requeued: boolean }> {
-  const enrichment = await enrichLinkDetails(link, undefined, {
-    userId: tdb.userId,
-    waitForSlot: true,
-    ...(heldSlot ? { heldSlot } : {}),
-  });
+  const enrichment = await enrichLinkDetails(
+    link,
+    undefined,
+    enrichmentContext(tdb.userId, link, heldSlot),
+  );
   const details = enrichment.details;
   const priorMeta = (existing.meta ?? {}) as SourceMeta;
   const priorLink = priorMeta.link;
@@ -417,11 +427,11 @@ export async function saveSocialLink(
       return { ok: true, source: refreshed.source, duplicate: true };
     }
 
-    const enrichment = await enrichLinkDetails(link, undefined, {
-      userId,
-      waitForSlot: true,
-      ...(shareSlot ? { heldSlot: shareSlot.token } : {}),
-    });
+    const enrichment = await enrichLinkDetails(
+      link,
+      undefined,
+      enrichmentContext(userId, link, shareSlot?.token),
+    );
     const details = enrichment.details;
     const effectiveCaption = caption || details.caption;
     const metaLink = buildLinkMeta(
@@ -478,6 +488,10 @@ export async function saveSocialLink(
     scheduleProcessing();
     return { ok: true, source: saved.source, duplicate: false };
   } finally {
-    await shareSlot?.release();
+    try {
+      await shareSlot?.release();
+    } catch (error) {
+      console.warn('[Inbox Links] Failed to release Instagram share slot:', error);
+    }
   }
 }

@@ -1,13 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-// TODO(tenant-db): migrate to `forUser(user.id)` from '@/lib/tenant-db'.
-// Not migrated in the change that introduced the accessor:
-// insert/delete/select over `dismissed_duplicates`; straightforward, and the
-// accessor already covers every shape it uses.
-// See AGENTS.md § Multi-Tenancy for the rule this exemption suspends.
-// eslint-disable-next-line no-restricted-imports -- unmigrated; see the TODO above
-import { db } from '@/db';
 import { dismissedDuplicates } from '@/db/schema';
 import { eq, and, or } from 'drizzle-orm';
+import { forUser } from '@/lib/tenant-db';
 import { getOwnedPlaceIds } from '@/lib/db-queries';
 import { insertFreshDismissPairs } from '@/lib/db-mutations';
 import { withTransaction } from '@/lib/db-utils';
@@ -116,26 +110,23 @@ export async function DELETE(request: NextRequest) {
 
     const { pairs } = validation.data;
 
-    // Delete both directions for each pair (scoped to current user)
+    // Delete both directions for each pair. forUser pins every row to the caller.
+    const tdb = forUser(user.id);
     let undismissed = 0;
     for (const { placeId1, placeId2 } of pairs) {
-      const deleted = await db.delete(dismissedDuplicates)
-        .where(
+      const deleted = await tdb.deleteFrom(
+        dismissedDuplicates,
+        or(
           and(
-            eq(dismissedDuplicates.userId, user.id),
-            or(
-              and(
-                eq(dismissedDuplicates.placeId1, placeId1),
-                eq(dismissedDuplicates.placeId2, placeId2)
-              ),
-              and(
-                eq(dismissedDuplicates.placeId1, placeId2),
-                eq(dismissedDuplicates.placeId2, placeId1)
-              )
-            )
+            eq(dismissedDuplicates.placeId1, placeId1),
+            eq(dismissedDuplicates.placeId2, placeId2)
+          ),
+          and(
+            eq(dismissedDuplicates.placeId1, placeId2),
+            eq(dismissedDuplicates.placeId2, placeId1)
           )
         )
-        .returning();
+      ).returning();
       undismissed += deleted.length;
     }
 
@@ -179,8 +170,7 @@ export async function DELETE(request: NextRequest) {
 export async function GET() {
   try {
     const user = await requireAuthForApi();
-    const dismissed = await db.select().from(dismissedDuplicates)
-      .where(eq(dismissedDuplicates.userId, user.id));
+    const dismissed = await forUser(user.id).select(dismissedDuplicates);
 
     return NextResponse.json({
       status: 'success',

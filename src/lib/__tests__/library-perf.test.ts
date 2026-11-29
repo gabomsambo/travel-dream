@@ -36,6 +36,7 @@ jest.mock('@/db/schema', () => ({
   collections: {},
   sourcesToPlaces: {},
   placesToCollections: {},
+  mergeLogs: { targetId: {} },
 }));
 
 jest.mock('@/db/schema/sources-current', () => ({

@@ -1,7 +1,8 @@
 /**
  * @jest-environment node
  *
- * The cross-tenant sweep: one table, one entry per API route handler, run for
+ * The cross-tenant sweep: one table, one entry per route handler under
+ * `src/app` (API routes and route handlers outside `src/app/api`), run for
  * real against a real SQLite file.
  *
  * For every handler that takes a caller-supplied id, Alice (the caller) sends
@@ -35,10 +36,10 @@
  * `DELETE /api/data/delete-all` must not delete Bob. And every entry must
  * answer an anonymous caller with 401 without touching anything.
  *
- * The completeness guard at the bottom fails when a route file exists with a
- * handler that has no entry here, or an entry names a handler that no longer
- * exists. A handler that cannot sensibly be swept gets `exempt` with the
- * reason, never silence.
+ * The completeness guard at the bottom fails when a `route.ts` anywhere under
+ * `src/app` exports a handler that has no entry here, or an entry names a
+ * handler that no longer exists. A handler that cannot sensibly be swept gets
+ * `exempt` with the reason, never silence.
  *
  * Only identity (`@/lib/auth-helpers`), blob deletion and the upstream
  * services are mocked; the handlers and the database are real. The fixture
@@ -1346,6 +1347,18 @@ const ROUTES: Record<string, Partial<Record<Method, Entry>>> = {
       },
     ],
   },
+
+  // --- route handlers outside src/app/api ----------------------------------
+  // Keyed by the path under src/app, route group included, because the guard
+  // scans every route.ts and API keys stay relative to src/app/api.
+  '(app)/share-target': {
+    GET: {
+      exempt: 'PWA share target takes no foreign id and answers with redirects. share-target-route.test.ts already checks a signed-in user cannot save a link into another tenant.',
+    },
+    POST: {
+      exempt: 'Confirm POST takes no foreign id, requires a same-origin form, and is covered by share-target-route.test.ts rather than this harness\'s 401/200 cases.',
+    },
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -1393,10 +1406,15 @@ interface Outcome {
   effects: string;
 }
 
+/** API keys stay relative to `src/app/api`. Anything else is a path under `src/app`. */
+function handlerModule(route: string): string {
+  return route.startsWith('(') ? `@/app/${route}/route` : `@/app/api/${route}/route`;
+}
+
 async function invoke(route: string, method: Method, spec: RequestSpec): Promise<Outcome> {
   const before = await snapshot();
   // Required per call: the handlers must load after the fixture pins the URL.
-  const mod = require(`@/app/api/${route}/route`) as Record<string, (...args: unknown[]) => Promise<unknown>>;
+  const mod = require(handlerModule(route)) as Record<string, (...args: unknown[]) => Promise<unknown>>;
   const res = await mod[method](
     apiRequest(spec.url, method, spec.body, spec.headers),
     { params: Promise.resolve(spec.params ?? {}) }
@@ -1653,7 +1671,7 @@ describe('cross-tenant sweep — every route, real handlers, real database', () 
 // Completeness guard
 // ---------------------------------------------------------------------------
 
-const API_DIR = path.join(process.cwd(), 'src/app/api');
+const APP_DIR = path.join(process.cwd(), 'src/app');
 const HTTP_METHODS: Method[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 
 function routeFiles(dir: string): string[] {
@@ -1664,6 +1682,23 @@ function routeFiles(dir: string): string[] {
   });
 }
 
+/**
+ * Key into `ROUTES`. API handlers stay relative to `src/app/api` so existing
+ * entries keep matching. Every other handler is the path under `src/app`,
+ * route group included — `(app)/share-target` is not an API route.
+ */
+function routeKey(file: string): string {
+  const rel = path.relative(APP_DIR, path.dirname(file)).split(path.sep).join('/');
+  return rel.startsWith('api/') ? rel.slice('api/'.length) : rel;
+}
+
+/** URL path, with route groups removed, for assertion messages. */
+function routeLabel(file: string): string {
+  const segments = path.relative(APP_DIR, path.dirname(file)).split(path.sep)
+    .filter((seg) => !(seg.startsWith('(') && seg.endsWith(')')));
+  return `/${segments.join('/')}`;
+}
+
 /** The HTTP methods a route module exports as functions — what Next.js serves. */
 function exportedMethods(file: string): Method[] {
   const mod = require(file) as Record<string, unknown>;
@@ -1671,27 +1706,30 @@ function exportedMethods(file: string): Method[] {
 }
 
 describe('completeness guard', () => {
-  const onDisk = routeFiles(API_DIR).map((file) => ({
-    route: path.relative(API_DIR, path.dirname(file)).split(path.sep).join('/'),
+  const onDisk = routeFiles(APP_DIR).map((file) => ({
+    key: routeKey(file),
+    label: routeLabel(file),
     methods: exportedMethods(file),
   }));
 
   it('finds the route files (guards the guard)', () => {
     expect(onDisk.length).toBeGreaterThan(40);
-    expect(onDisk.find((r) => r.route === 'places/[id]')?.methods).toEqual(['GET', 'PATCH', 'DELETE']);
+    expect(onDisk.find((r) => r.key === 'places/[id]')?.methods).toEqual(['GET', 'PATCH', 'DELETE']);
+    expect(onDisk.find((r) => r.key === '(app)/share-target')?.label).toBe('/share-target');
+    expect(onDisk.find((r) => r.key === '(app)/share-target')?.methods).toEqual(['GET', 'POST']);
   });
 
   it('has an entry — a case or a commented exemption — for every handler on disk', () => {
-    const missing = onDisk.flatMap(({ route, methods }) =>
-      methods.filter((m) => ROUTES[route]?.[m] === undefined).map((m) => `${m} /api/${route}`)
+    const missing = onDisk.flatMap(({ key, label, methods }) =>
+      methods.filter((m) => ROUTES[key]?.[m] === undefined).map((m) => `${m} ${label}`)
     );
     expect(missing).toEqual([]);
   });
 
   it('has no entry for a handler that no longer exists', () => {
-    const live = new Set(onDisk.flatMap(({ route, methods }) => methods.map((m) => `${m} ${route}`)));
+    const live = new Set(onDisk.flatMap(({ key, methods }) => methods.map((m) => `${m} ${key}`)));
     const stale = Object.entries(ROUTES).flatMap(([route, methods]) =>
-      Object.keys(methods).filter((m) => !live.has(`${m} ${route}`)).map((m) => `${m} /api/${route}`)
+      Object.keys(methods).filter((m) => !live.has(`${m} ${route}`)).map((m) => `${m} ${route}`)
     );
     expect(stale).toEqual([]);
   });

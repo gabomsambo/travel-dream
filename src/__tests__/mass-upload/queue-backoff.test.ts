@@ -31,6 +31,7 @@ import {
   recordSourceFailure,
 } from '@/lib/db-mutations';
 import { QUEUE_CONFIG, retryBackoffMs } from '@/lib/mass-upload/queue-config';
+import { sourcesCurrentSchema } from '@/db/schema/sources-current';
 
 // ── Minimal drizzle-shaped db: records what the queries ask for ────────
 let selectRows: unknown[] = [];
@@ -49,6 +50,12 @@ function dbSelect(..._args: unknown[]): Chain {
   };
   chain.orderBy = () => chain;
   chain.limit = () => Promise.resolve(selectRows);
+  chain.as = () => ({
+    id: sourcesCurrentSchema.id,
+    processingStatus: sourcesCurrentSchema.processingStatus,
+    createdAt: sourcesCurrentSchema.createdAt,
+    claimRank: sourcesCurrentSchema.createdAt,
+  });
   chain.then = (onOk: (v: unknown) => unknown, onErr: (e: unknown) => unknown) =>
     Promise.resolve(selectRows).then(onOk, onErr);
   return chain;

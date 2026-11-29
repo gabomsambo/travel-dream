@@ -1,4 +1,4 @@
-import { eq, and, inArray, count, sql, desc, lt, type SQL } from 'drizzle-orm';
+import { eq, and, inArray, count, sql, desc, lt, ne, or, type SQL } from 'drizzle-orm';
 import { db } from '@/db';
 import { releaseBlobIfUnreferenced, releaseBlobsIfUnreferenced } from '@/lib/shared-blob';
 import { sources, places, collections, sourcesToPlaces, placesToCollections, mergeLogs, attachments, reservations, placeLinks, dismissedDuplicates } from '@/db/schema';
@@ -2281,7 +2281,16 @@ export interface ClaimAttempt {
 }
 
 /**
- * Atomically claim the oldest claimable queued source.
+ * Atomically claim the next claimable queued source, round-robin across users.
+ *
+ * Global FIFO lets one account's large batch monopolize every claim until it
+ * drains. Instead, each active row (queued, extracting, enriching) is ranked
+ * within its owner by `created_at`, and claimable rows are claimed in
+ * rank-then-created order. A user's in-flight rows keep their rank, so after a
+ * user takes a turn its next row is rank 2, not rank 1 again: every user with
+ * queued work gets a turn before any user's second item, and a large batch is
+ * not starved by many small queues. `id` breaks ties so the order is
+ * deterministic.
  *
  * Sources backing off after an interruption (`next_attempt_at` in the future)
  * are not candidates; NULL means ready, so pre-existing rows and freshly queued
@@ -2294,22 +2303,34 @@ export async function claimNextQueuedSource(
 ): Promise<ClaimAttempt> {
   return withErrorHandling(async () => {
     const nowIso = new Date().toISOString();
-    const candidates = await db.select({
+    const rankedQueue = db.select({
       id: sourcesCurrentSchema.id,
+      processingStatus: sourcesCurrentSchema.processingStatus,
+      createdAt: sourcesCurrentSchema.createdAt,
+      claimRank: sql<number>`ROW_NUMBER() OVER (
+        PARTITION BY ${sourcesCurrentSchema.userId}
+        ORDER BY ${sourcesCurrentSchema.createdAt}, ${sourcesCurrentSchema.id}
+      )`.as('claim_rank'),
     })
       .from(sourcesCurrentSchema)
       .where(and(
-        eq(sourcesCurrentSchema.processingStatus, 'queued'),
-        isClaimableNow(nowIso)
+        inArray(sourcesCurrentSchema.processingStatus, ['queued', 'extracting', 'enriching']),
+        or(
+          ne(sourcesCurrentSchema.processingStatus, 'queued'),
+          isClaimableNow(nowIso)
+        )
       ))
-      // Serve the user with the smallest remaining queued backlog first. FIFO
-      // alone lets one large account monopolize every claim until its whole
-      // batch finishes; this ordering gives smaller queues the next lane.
+      .as('ranked_queue');
+
+    const candidates = await db.select({
+      id: rankedQueue.id,
+    })
+      .from(rankedQueue)
+      .where(eq(rankedQueue.processingStatus, 'queued'))
       .orderBy(
-        sql`(SELECT COUNT(*) FROM sources AS queue_load
-          WHERE queue_load.user_id = ${sourcesCurrentSchema.userId}
-            AND queue_load.processing_status = 'queued') ASC`,
-        sourcesCurrentSchema.createdAt,
+        sql`claim_rank`,
+        rankedQueue.createdAt,
+        rankedQueue.id,
       )
       .limit(candidateLimit);
 

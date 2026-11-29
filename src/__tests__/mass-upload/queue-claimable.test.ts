@@ -50,7 +50,18 @@ async function applyMigrations(): Promise<void> {
   }
 }
 
-async function queueSource(id: string, nextAttemptAt: string | null, userId = 'user_queue'): Promise<void> {
+async function createUser(id: string): Promise<void> {
+  await client.execute(
+    `INSERT INTO users (id, email, created_at, updated_at) VALUES ('${id}', '${id}@example.com', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`
+  );
+}
+
+async function queueSource(
+  id: string,
+  nextAttemptAt: string | null,
+  userId = 'user_queue',
+  createdAt = new Date().toISOString()
+): Promise<void> {
   await testDb!.insert(sourcesCurrentSchema).values({
     id,
     userId,
@@ -58,8 +69,8 @@ async function queueSource(id: string, nextAttemptAt: string | null, userId = 'u
     uri: `https://store.public.blob.vercel-storage.com/${id}.jpg`,
     processingStatus: 'queued',
     nextAttemptAt,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    createdAt,
+    updatedAt: createdAt,
   });
 }
 
@@ -158,15 +169,40 @@ describe('a queue with no backoff set', () => {
     expect(attempt.source?.id).toBe('src_a');
   });
 
-  it('gives a smaller user backlog the next claim ahead of one large account batch', async () => {
-    for (let index = 0; index < 5; index += 1) {
-      await queueSource(`src_large_${index}`, null, 'user_queue');
+  it('round-robins across users so many small queues cannot starve a large batch', async () => {
+    const base = Date.now() - 1_000_000;
+
+    for (let index = 0; index < 500; index += 1) {
+      await queueSource(
+        `src_captain_${index}`,
+        null,
+        'user_queue',
+        new Date(base + index).toISOString()
+      );
     }
-    await queueSource('src_small_0', null, 'user_queue_2');
 
-    const attempt = await claimNextQueuedSource('w:lease');
+    const singles: string[] = [];
+    for (let index = 0; index < 50; index += 1) {
+      const userId = `user_single_${index}`;
+      await createUser(userId);
+      singles.push(userId);
+      await queueSource(
+        `src_single_${index}`,
+        null,
+        userId,
+        new Date(base + 500 + index).toISOString()
+      );
+    }
 
-    expect(attempt.source?.id).toBe('src_small_0');
-    expect(attempt.source?.userId).toBe('user_queue_2');
+    const claimedOwners: string[] = [];
+    for (let index = 0; index < 52; index += 1) {
+      const attempt = await claimNextQueuedSource(`w:lease_${index}`);
+      expect(attempt.source).not.toBeNull();
+      claimedOwners.push(attempt.source!.userId);
+    }
+
+    expect(claimedOwners[0]).toBe('user_queue');
+    expect(claimedOwners.slice(1, 51).sort()).toEqual([...singles].sort());
+    expect(claimedOwners[51]).toBe('user_queue');
   });
 });

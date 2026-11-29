@@ -1,15 +1,20 @@
 /**
- * Guards blob deletion when another row still references the same URL.
+ * Guards blob deletion when any tenant row still references the same URL.
  *
  * Screenshots and place photos often share one Vercel Blob object; deleting
  * the inbox row must not remove bytes still used as a place attachment (and
- * vice versa). Scoped to one tenant via `places.user_id` / `sources.user_id`.
+ * vice versa). User initiated deletion always checks both tenants.
  */
 
 import { del } from '@vercel/blob';
 import { isAllowedBlobUrl } from '@/lib/blob-url';
-import { deleteTikTokPrivateBlob, isPrivateBlobUrl } from '@/lib/tiktok-private-blob';
-import { and, eq, notInArray, or, sql } from 'drizzle-orm';
+import {
+  deleteTikTokPrivateBlob,
+  deleteTikTokPrivateBlobs,
+  isAllowedPrivateBlobUrl,
+  isPrivateBlobUrl,
+} from '@/lib/tiktok-private-blob';
+import { and, eq, inArray, notInArray, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { attachments, collections, places, sources } from '@/db/schema';
 
@@ -83,7 +88,7 @@ export async function isBlobUrlStillReferenced(
 }
 
 function isBlobStoreUrl(url: string): boolean {
-  return isAllowedBlobUrl(url) || isPrivateBlobUrl(url);
+  return isAllowedBlobUrl(url) || isAllowedPrivateBlobUrl(url);
 }
 
 /**
@@ -95,19 +100,8 @@ export async function releaseBlobIfUnreferenced(
   exclusions: BlobReferenceExclusions,
   logPrefix: string
 ): Promise<void> {
-  if (!url?.startsWith('https://') || !isBlobStoreUrl(url)) {
-    return;
-  }
-  if (await isBlobUrlStillReferenced(userId, url, exclusions)) {
-    return;
-  }
-
-  try {
-    if (isPrivateBlobUrl(url)) await deleteTikTokPrivateBlob(url);
-    else await del(url);
-  } catch (cleanupError) {
-    console.warn(`${logPrefix} Failed to delete blob ${url}:`, cleanupError);
-  }
+  void userId;
+  return releaseBlobIfUnreferencedByAnyTenant(url, exclusions, logPrefix);
 }
 
 export async function releaseBlobsIfUnreferenced(
@@ -116,10 +110,8 @@ export async function releaseBlobsIfUnreferenced(
   exclusions: BlobReferenceExclusions,
   logPrefix: string
 ): Promise<void> {
-  const unique = [...new Set(urls.filter((u) => u.startsWith('https://')))];
-  for (const url of unique) {
-    await releaseBlobIfUnreferenced(userId, url, exclusions, logPrefix);
-  }
+  void userId;
+  return releaseBlobsIfUnreferencedByAnyTenant(urls, exclusions, logPrefix);
 }
 
 /**
@@ -130,68 +122,71 @@ export async function isBlobUrlReferencedByAnyTenant(
   url: string,
   exclusions: BlobReferenceExclusions = {}
 ): Promise<boolean> {
-  if (!url.startsWith('https://')) {
-    return false;
-  }
+  if (!url.startsWith('https://')) return false;
+  return (await getBlobUrlsReferencedByAnyTenant([url], exclusions)).has(url);
+}
+
+/** Batch reference check used by the orphan sweep to avoid one query set per URL. */
+export async function getBlobUrlsReferencedByAnyTenant(
+  values: string[],
+  exclusions: BlobReferenceExclusions = {},
+): Promise<Set<string>> {
+  const urls = [...new Set(values.filter((value) => value.startsWith('https://')))];
+  const referenced = new Set<string>();
+  if (urls.length === 0) return referenced;
 
   const { excludeSourceIds = [], excludeAttachmentIds = [] } = exclusions;
+  // Keep each IN clause well below SQLite's parameter limit.
+  for (let start = 0; start < urls.length; start += 200) {
+    const chunk = urls.slice(start, start + 200);
+    const attachmentPredicates = [
+      or(inArray(attachments.uri, chunk), inArray(attachments.thumbnailUri, chunk)),
+    ];
+    if (excludeAttachmentIds.length > 0) {
+      attachmentPredicates.push(notInArray(attachments.id, excludeAttachmentIds));
+    }
+    const sourcePredicates = [inArray(sources.uri, chunk)];
+    if (excludeSourceIds.length > 0) sourcePredicates.push(notInArray(sources.id, excludeSourceIds));
+    const sourceThumbnailPredicates = [
+      or(
+        inArray(sql<string | null>`json_extract(${sources.meta}, '$.massUpload.thumbnailUrl')`, chunk),
+        inArray(sql<string | null>`json_extract(${sources.meta}, '$.uploadInfo.thumbnailPath')`, chunk),
+      ),
+    ];
+    if (excludeSourceIds.length > 0) {
+      sourceThumbnailPredicates.push(notInArray(sources.id, excludeSourceIds));
+    }
 
-  const attachmentPredicates = [
-    or(eq(attachments.uri, url), eq(attachments.thumbnailUri, url)),
-  ];
-  if (excludeAttachmentIds.length > 0) {
-    attachmentPredicates.push(notInArray(attachments.id, excludeAttachmentIds));
+    const [attachmentHits, sourceHits, thumbnailHits, coverHits] = await Promise.all([
+      db.select({ uri: attachments.uri, thumbnailUri: attachments.thumbnailUri })
+        .from(attachments)
+        .where(and(...attachmentPredicates)),
+      db.select({ uri: sources.uri })
+        .from(sources)
+        .where(and(...sourcePredicates)),
+      db.select({
+        massUploadThumbnail: sql<string | null>`json_extract(${sources.meta}, '$.massUpload.thumbnailUrl')`,
+        uploadInfoThumbnail: sql<string | null>`json_extract(${sources.meta}, '$.uploadInfo.thumbnailPath')`,
+      })
+        .from(sources)
+        .where(and(...sourceThumbnailPredicates)),
+      db.select({ url: collections.coverImageUrl })
+        .from(collections)
+        .where(inArray(collections.coverImageUrl, chunk)),
+    ]);
+
+    for (const row of attachmentHits) {
+      if (row.uri && chunk.includes(row.uri)) referenced.add(row.uri);
+      if (row.thumbnailUri && chunk.includes(row.thumbnailUri)) referenced.add(row.thumbnailUri);
+    }
+    for (const row of sourceHits) if (row.uri && chunk.includes(row.uri)) referenced.add(row.uri);
+    for (const row of thumbnailHits) {
+      if (row.massUploadThumbnail && chunk.includes(row.massUploadThumbnail)) referenced.add(row.massUploadThumbnail);
+      if (row.uploadInfoThumbnail && chunk.includes(row.uploadInfoThumbnail)) referenced.add(row.uploadInfoThumbnail);
+    }
+    for (const row of coverHits) if (row.url && chunk.includes(row.url)) referenced.add(row.url);
   }
-
-  const [attachmentHit] = await db
-    .select({ id: attachments.id })
-    .from(attachments)
-    .where(and(...attachmentPredicates))
-    .limit(1);
-
-  if (attachmentHit) {
-    return true;
-  }
-
-  const sourceUriPredicates = [eq(sources.uri, url)];
-  if (excludeSourceIds.length > 0) {
-    sourceUriPredicates.push(notInArray(sources.id, excludeSourceIds));
-  }
-
-  const [sourceUriHit] = await db
-    .select({ id: sources.id })
-    .from(sources)
-    .where(and(...sourceUriPredicates))
-    .limit(1);
-
-  if (sourceUriHit) {
-    return true;
-  }
-
-  const sourceThumbPredicates = [
-    sql`json_extract(${sources.meta}, '$.uploadInfo.thumbnailPath') = ${url}`,
-  ];
-  if (excludeSourceIds.length > 0) {
-    sourceThumbPredicates.push(notInArray(sources.id, excludeSourceIds));
-  }
-
-  const [sourceThumbHit] = await db
-    .select({ id: sources.id })
-    .from(sources)
-    .where(and(...sourceThumbPredicates))
-    .limit(1);
-
-  if (sourceThumbHit) {
-    return true;
-  }
-
-  const [coverHit] = await db
-    .select({ id: collections.id })
-    .from(collections)
-    .where(eq(collections.coverImageUrl, url))
-    .limit(1);
-
-  return Boolean(coverHit);
+  return referenced;
 }
 
 /**
@@ -202,17 +197,43 @@ export async function releaseBlobIfUnreferencedByAnyTenant(
   exclusions: BlobReferenceExclusions,
   logPrefix: string
 ): Promise<void> {
-  if (!url?.startsWith('https://') || !isBlobStoreUrl(url)) {
-    return;
-  }
-  if (await isBlobUrlReferencedByAnyTenant(url, exclusions)) {
-    return;
+  if (!url) return;
+  return releaseBlobsIfUnreferencedByAnyTenant([url], exclusions, logPrefix);
+}
+
+/** Batch user initiated deletion checks before touching either Blob store. */
+export async function releaseBlobsIfUnreferencedByAnyTenant(
+  values: string[],
+  exclusions: BlobReferenceExclusions,
+  logPrefix: string,
+): Promise<void> {
+  const candidates = [...new Set(values.filter((url) => url.startsWith('https://') && isBlobStoreUrl(url)))];
+  if (candidates.length === 0) return;
+
+  const referenced = await getBlobUrlsReferencedByAnyTenant(candidates, exclusions);
+  const orphans = candidates.filter((url) => !referenced.has(url));
+  const publicUrls = orphans.filter(isAllowedBlobUrl);
+  const privateUrls = orphans.filter(isPrivateBlobUrl);
+
+  for (let start = 0; start < publicUrls.length; start += 1000) {
+    const batch = publicUrls.slice(start, start + 1000);
+    try {
+      await del(batch.length === 1 ? batch[0] : batch);
+    } catch {
+      console.warn(`${logPrefix} Failed to delete public blobs`);
+    }
   }
 
-  try {
-    if (isPrivateBlobUrl(url)) await deleteTikTokPrivateBlob(url);
-    else await del(url);
-  } catch (cleanupError) {
-    console.warn(`${logPrefix} Failed to delete blob ${url}:`, cleanupError);
+  for (let start = 0; start < privateUrls.length; start += 1000) {
+    const batch = privateUrls.slice(start, start + 1000);
+    try {
+      if (batch.length === 1) await deleteTikTokPrivateBlob(batch[0]);
+      else {
+        const outcome = await deleteTikTokPrivateBlobs(batch);
+        if (outcome.status === 'skipped') console.warn(`${logPrefix} Private Blob cleanup skipped`);
+      }
+    } catch {
+      console.warn(`${logPrefix} Failed to delete private blobs`);
+    }
   }
 }

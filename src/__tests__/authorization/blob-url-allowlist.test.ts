@@ -60,17 +60,24 @@ jest.mock('@/lib/db-queries', () => ({
   getCollectionById: jest.fn(),
 }));
 
+jest.mock('@/lib/shared-blob', () => ({
+  releaseBlobIfUnreferencedByAnyTenant: jest.fn().mockResolvedValue(undefined),
+}));
+
 jest.mock('@vercel/blob', () => ({
   del: jest.fn().mockResolvedValue(undefined),
 }));
 
 // ── Imports (after mocks) ──────────────────────────────────────────────
 import { isAllowedBlobUrl } from '@/lib/blob-url';
+import { isAllowedPrivateBlobUrl } from '@/lib/tiktok-private-blob';
+import { userBlobPrefix } from '@/lib/blob-ownership';
 import { POST as REGISTER_POST } from '@/app/api/mass-upload/register/route';
 import { POST as UPLOAD_BLOB_COMPLETE } from '@/app/api/upload/blob-complete/route';
 import { POST as ATTACHMENT_BLOB_COMPLETE } from '@/app/api/places/[id]/attachments/blob-complete/route';
 import { POST as COVER_BLOB_COMPLETE } from '@/app/api/collections/[id]/cover/blob-complete/route';
 import { del } from '@vercel/blob';
+import { releaseBlobIfUnreferencedByAnyTenant } from '@/lib/shared-blob';
 import { db } from '@/db';
 import { requireAuthForApi } from '@/lib/auth-helpers';
 import { createSource, createAttachment, updateCollection } from '@/lib/db-mutations';
@@ -87,7 +94,9 @@ const mockGetCollectionById = getCollectionById as jest.Mock;
 const mockDel = del as jest.Mock;
 
 const CALLER = createMockUser({ id: 'user_caller' });
-const ALLOWED = 'https://teststore.public.blob.vercel-storage.com/a.jpg';
+const CALLER_PREFIX = userBlobPrefix(CALLER.id);
+const ALLOWED = `https://teststore.public.blob.vercel-storage.com/${CALLER_PREFIX}a.jpg`;
+const OTHER_USER_BLOB = `https://teststore.public.blob.vercel-storage.com/${userBlobPrefix('user_other')}a.jpg`;
 // Off-store URLs the server must refuse to fetch or persist
 const OFF_STORE = 'https://example.com/a.jpg';
 const INTERNAL = 'http://127.0.0.1/a.jpg';
@@ -122,12 +131,35 @@ describe('isAllowedBlobUrl', () => {
 
   it('accepts a host named in BLOB_ALLOWED_HOSTS', () => {
     const previous = process.env.BLOB_ALLOWED_HOSTS;
-    process.env.BLOB_ALLOWED_HOSTS = 'my-store.example.net';
+    process.env.BLOB_ALLOWED_HOSTS = 'my-store.public.blob.vercel-storage.com';
     try {
-      expect(isAllowedBlobUrl('https://my-store.example.net/a.jpg')).toBe(true);
+      expect(isAllowedBlobUrl('https://my-store.public.blob.vercel-storage.com/a.jpg')).toBe(true);
       expect(isAllowedBlobUrl(OFF_STORE)).toBe(false);
     } finally {
       process.env.BLOB_ALLOWED_HOSTS = previous;
+    }
+  });
+
+  it('requires exact public and private hosts in production', () => {
+    const env = process.env as Record<string, string | undefined>;
+    const previousHosts = env.BLOB_ALLOWED_HOSTS;
+    const previousNodeEnv = env.NODE_ENV;
+    env.NODE_ENV = 'production';
+    delete env.BLOB_ALLOWED_HOSTS;
+    try {
+      expect(isAllowedBlobUrl('https://teststore.public.blob.vercel-storage.com/a.jpg')).toBe(false);
+      expect(isAllowedPrivateBlobUrl('https://teststore.private.blob.vercel-storage.com/a.jpg')).toBe(false);
+      env.BLOB_ALLOWED_HOSTS = 'pinned.public.blob.vercel-storage.com,pinned.private.blob.vercel-storage.com';
+      expect(isAllowedBlobUrl('https://pinned.public.blob.vercel-storage.com/a.jpg')).toBe(true);
+      expect(isAllowedBlobUrl('https://other.public.blob.vercel-storage.com/a.jpg')).toBe(false);
+      expect(isAllowedBlobUrl('https://pinned.private.blob.vercel-storage.com/a.jpg')).toBe(false);
+      expect(isAllowedPrivateBlobUrl('https://pinned.private.blob.vercel-storage.com/a.jpg')).toBe(true);
+      expect(isAllowedPrivateBlobUrl('https://pinned.public.blob.vercel-storage.com/a.jpg')).toBe(false);
+    } finally {
+      if (previousHosts === undefined) delete env.BLOB_ALLOWED_HOSTS;
+      else env.BLOB_ALLOWED_HOSTS = previousHosts;
+      if (previousNodeEnv === undefined) delete env.NODE_ENV;
+      else env.NODE_ENV = previousNodeEnv;
     }
   });
 });
@@ -146,7 +178,10 @@ describe('POST /api/mass-upload/register', () => {
     mockRequireAuth.mockResolvedValue(CALLER);
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
-      arrayBuffer: async () => new ArrayBuffer(8),
+      headers: new Headers(),
+      body: new ReadableStream<Uint8Array>({
+        start(controller) { controller.enqueue(new Uint8Array(8)); controller.close(); },
+      }),
     }) as unknown as typeof fetch;
     mockDb.select
       // 1. session lookup  2. duplicate-hash lookup (no duplicate)
@@ -173,7 +208,18 @@ describe('POST /api/mass-upload/register', () => {
     );
 
     expect(res.status).toBe(200);
-    expect(global.fetch).toHaveBeenCalledWith(ALLOWED);
+    expect(global.fetch).toHaveBeenCalledWith(
+      ALLOWED,
+      expect.objectContaining({ redirect: 'error', signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it("rejects a blob URL under another user's prefix before fetching", async () => {
+    const res = await REGISTER_POST(
+      jsonRequest('http://localhost:3000/api/mass-upload/register', { ...body, blobUrl: OTHER_USER_BLOB })
+    );
+    expect(res.status).toBe(400);
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 });
 
@@ -197,6 +243,14 @@ describe('POST /api/upload/blob-complete', () => {
       jsonRequest('http://localhost:3000/api/upload/blob-complete', { ...body, blobUrl: OFF_STORE })
     );
 
+    expect(res.status).toBe(400);
+    expect(mockCreateSource).not.toHaveBeenCalled();
+  });
+
+  it("rejects another user's key prefix with 400 and stores nothing", async () => {
+    const res = await UPLOAD_BLOB_COMPLETE(
+      jsonRequest('http://localhost:3000/api/upload/blob-complete', { ...body, blobUrl: OTHER_USER_BLOB })
+    );
     expect(res.status).toBe(400);
     expect(mockCreateSource).not.toHaveBeenCalled();
   });
@@ -238,6 +292,18 @@ describe('POST /api/places/[id]/attachments/blob-complete', () => {
     expect(res.status).toBe(200);
     expect(mockCreateAttachment).toHaveBeenCalledTimes(1);
   });
+
+  it("rejects another user's key prefix for a place attachment", async () => {
+    const res = await ATTACHMENT_BLOB_COMPLETE(
+      jsonRequest('http://localhost:3000/api/places/plc_1/attachments/blob-complete', {
+        ...body,
+        blobUrl: OTHER_USER_BLOB,
+      }),
+      { params: Promise.resolve({ id: 'plc_1' }) },
+    );
+    expect(res.status).toBe(400);
+    expect(mockCreateAttachment).not.toHaveBeenCalled();
+  });
 });
 
 describe('POST /api/collections/[id]/cover/blob-complete', () => {
@@ -276,6 +342,14 @@ describe('POST /api/collections/[id]/cover/blob-complete', () => {
     );
   });
 
+  it("rejects another user's key prefix for a collection cover", async () => {
+    const res = await COVER_BLOB_COMPLETE(jsonRequest(url, { blobUrl: OTHER_USER_BLOB }), {
+      params: Promise.resolve({ id: COLLECTION_ID }),
+    });
+    expect(res.status).toBe(400);
+    expect(mockUpdateCollection).not.toHaveBeenCalled();
+  });
+
   it('404s for a collection the caller does not own, without storing', async () => {
     // getCollectionById is ownership-scoped, so a foreign id resolves to nothing.
     mockGetCollectionById.mockResolvedValue(undefined);
@@ -296,7 +370,7 @@ describe('POST /api/collections/[id]/cover/blob-complete', () => {
       params: Promise.resolve({ id: COLLECTION_ID }),
     });
 
-    expect(mockDel).toHaveBeenCalledWith(previous);
+    expect(releaseBlobIfUnreferencedByAnyTenant).toHaveBeenCalledWith(previous, {}, '[Cover Blob Complete]');
   });
 
   it('never deletes a cover that points at a place photo', async () => {

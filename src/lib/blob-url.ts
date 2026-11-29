@@ -15,7 +15,8 @@
  * can be handed a private-store URL.
  */
 
-const VERCEL_BLOB_HOST_SUFFIX = '.public.blob.vercel-storage.com';
+const VERCEL_BLOB_PUBLIC_HOST_SUFFIX = '.public.blob.vercel-storage.com';
+const VERCEL_BLOB_PRIVATE_HOST_SUFFIX = '.private.blob.vercel-storage.com';
 
 /**
  * Optional comma-separated override for the configured store host, e.g.
@@ -31,6 +32,21 @@ function configuredBlobHosts(): Set<string> {
   );
 }
 
+/**
+ * Check a Vercel Blob hostname against the exact host pins. Suffix matching is
+ * kept for local development, where developers commonly use their own stores,
+ * but production fails closed unless the exact hostname is configured.
+ */
+export function isAllowedBlobStoreHost(hostname: string, access: 'public' | 'private'): boolean {
+  const host = hostname.toLowerCase();
+  const suffix = access === 'public'
+    ? VERCEL_BLOB_PUBLIC_HOST_SUFFIX
+    : VERCEL_BLOB_PRIVATE_HOST_SUFFIX;
+  if (!host.endsWith(suffix)) return false;
+  if (configuredBlobHosts().has(host)) return true;
+  return process.env.NODE_ENV !== 'production';
+}
+
 export function isAllowedBlobUrl(url: string): boolean {
   let parsed: URL;
   try {
@@ -39,12 +55,14 @@ export function isAllowedBlobUrl(url: string): boolean {
     return false;
   }
 
-  if (parsed.protocol !== 'https:') return false;
+  if (
+    parsed.protocol !== 'https:' ||
+    parsed.username ||
+    parsed.password ||
+    parsed.port
+  ) return false;
 
-  const host = parsed.host.toLowerCase();
-  if (host.endsWith(VERCEL_BLOB_HOST_SUFFIX)) return true;
-
-  return configuredBlobHosts().has(host);
+  return isAllowedBlobStoreHost(parsed.hostname, 'public');
 }
 
 export const BLOB_URL_REJECTED_MESSAGE =

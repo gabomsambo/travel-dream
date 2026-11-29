@@ -13,9 +13,8 @@ import {
   dismissedDuplicates,
   attachments
 } from '@/db/schema'
-import { del } from '@vercel/blob'
-import { isAllowedBlobUrl } from '@/lib/blob-url'
-import { deleteTikTokImportsForUser, deleteTikTokPrivateBlobs, isPrivateBlobUrl } from '@/lib/tiktok-private-blob'
+import { getBlobUrlsReferencedByAnyTenant, releaseBlobsIfUnreferencedByAnyTenant } from '@/lib/shared-blob'
+import { deleteTikTokImportsForUser } from '@/lib/tiktok-private-blob'
 
 export const dynamic = 'force-dynamic'
 
@@ -51,6 +50,15 @@ export async function DELETE() {
         ...userAttachments.map(a => a.thumbnailUri).filter((u): u is string => !!u && u.startsWith('https://'))
       )
 
+      const userCollections = await tx.selectFields(collections, {
+        coverImageUrl: collections.coverImageUrl,
+      })
+      blobUrls.push(
+        ...userCollections
+          .map((collection) => collection.coverImageUrl)
+          .filter((url): url is string => !!url && url.startsWith('https://'))
+      )
+
       // Children first. Junctions and merge logs have no user_id; the scope
       // follows the source, the collection, or the surviving place. Dismissals
       // belong to the caller even when they name a place that is already gone,
@@ -65,40 +73,25 @@ export async function DELETE() {
       await tx.deleteFrom(collections)
     })
 
-    // Clean up blobs AFTER transaction commits (best-effort, one request per store)
+    // Clean up blobs AFTER transaction commits. Each URL gets a cross-tenant
+    // reference check because a caller may have saved another user's public URL.
     const uniqueUrls = [...new Set(blobUrls)]
-    const privateUrls = uniqueUrls.filter((url) => isPrivateBlobUrl(url))
-    const publicUrls = uniqueUrls.filter((url) => !isPrivateBlobUrl(url) && isAllowedBlobUrl(url))
-
-    if (publicUrls.length > 0) {
-      try {
-        await del(publicUrls)
-      } catch (error) {
-        console.warn(`[delete-all] Public blob cleanup failed (${publicUrls.length} URLs)`, error)
-      }
-    }
-
-    if (privateUrls.length > 0) {
-      try {
-        const outcome = await deleteTikTokPrivateBlobs(privateUrls)
-        if (outcome.status === 'skipped') {
-          console.warn(`[delete-all] Skipped private TikTok blob cleanup (${outcome.count} URLs): ${outcome.reason}`)
-        }
-      } catch (error) {
-        console.warn(`[delete-all] Private TikTok blob cleanup failed (${privateUrls.length} URLs)`, error)
-      }
+    try {
+      await releaseBlobsIfUnreferencedByAnyTenant(uniqueUrls, {}, '[delete-all]')
+    } catch {
+      console.warn('[delete-all] Blob cleanup failed')
     }
 
     // Imported TikTok photos are uploaded before the rows that name them, so an
     // import cut off in between leaves objects no row above could list. Sweep
     // the user's own import prefix so those go too.
     try {
-      const swept = await deleteTikTokImportsForUser(user.id)
+      const swept = await deleteTikTokImportsForUser(user.id, getBlobUrlsReferencedByAnyTenant)
       if (swept.status === 'skipped') {
         console.warn(`[delete-all] Skipped the TikTok import sweep: ${swept.reason}`)
       }
-    } catch (error) {
-      console.warn('[delete-all] TikTok import sweep failed', error)
+    } catch {
+      console.warn('[delete-all] TikTok import sweep failed')
     }
 
     return NextResponse.json({
@@ -109,7 +102,7 @@ export async function DELETE() {
     if (isAuthError(error)) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
     }
-    console.error('Delete all data error:', error)
+    console.error('Delete all data request failed')
     return NextResponse.json(
       { error: 'Failed to delete data' },
       { status: 500 }

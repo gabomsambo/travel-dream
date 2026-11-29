@@ -210,6 +210,7 @@ const BOB_MARKER = /bob/i;
  */
 const SHARE_TOKEN_SECRET = { alice: 'td_share_alice_sweep_secret', bob: 'td_share_bob_sweep_secret' } as const;
 const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
+const ALICE_BLOB_PREFIX = `u/${sha256(ALICE.id)}/`;
 
 type Exec = (query: { sql: string; args: unknown[] }) => Promise<{ rows: Record<string, unknown>[] }>;
 function dbExec(): Exec {
@@ -526,6 +527,7 @@ const ROUTES: Record<string, Partial<Record<Method, Entry>>> = {
     POST: { exempt: 'Verifies a single-use email token before a credentials session exists; it reads no tenant data.' },
   },
   'blob/upload': {
+    GET: { exempt: 'Returns only the caller’s hashed upload namespace and reads no tenant row.' },
     POST: { exempt: 'Mints a Vercel Blob client token for a caller-proposed key; reads and writes no tenant row.' },
   },
   'inbox/links/[sourceId]/import-photos': {
@@ -638,7 +640,7 @@ const ROUTES: Record<string, Partial<Record<Method, Entry>>> = {
       request: (t) => ({
         url: `${API}/collections/${t.collection}/cover/blob-complete`,
         params: { id: t.collection },
-        body: { blobUrl: 'https://store.public.blob.vercel-storage.com/sweep-cover.jpg' },
+        body: { blobUrl: `https://store.public.blob.vercel-storage.com/${ALICE_BLOB_PREFIX}sweep-cover.jpg` },
       }),
     },
   },
@@ -797,6 +799,9 @@ const ROUTES: Record<string, Partial<Record<Method, Entry>>> = {
   'mass-upload/cron': {
     GET: { exempt: 'System route authenticated by CRON_SECRET; it has no user and takes no caller-supplied id.' },
   },
+  'cron/blob-orphan-sweep': {
+    GET: { exempt: 'System route authenticated by CRON_SECRET; it checks all-tenant blob references and takes no caller-supplied id.' },
+  },
   'mass-upload/dev-trigger': {
     POST: { exempt: '404s outside NODE_ENV=development, then only re-invokes the cron handler; takes no id.' },
   },
@@ -810,7 +815,7 @@ const ROUTES: Record<string, Partial<Record<Method, Entry>>> = {
         url: `${API}/mass-upload/register`,
         body: {
           sessionId: t.session,
-          blobUrl: 'https://store.public.blob.vercel-storage.com/sweep-register.jpg',
+          blobUrl: `https://store.public.blob.vercel-storage.com/${ALICE_BLOB_PREFIX}sweep-register.jpg`,
           originalName: 'sweep.png',
           fileSize: 10,
           mimeType: 'image/png',
@@ -1126,7 +1131,7 @@ const ROUTES: Record<string, Partial<Record<Method, Entry>>> = {
         url: `${API}/places/${t.place}/attachments/blob-complete`,
         params: { id: t.place },
         body: {
-          blobUrl: 'https://store.public.blob.vercel-storage.com/sweep-attachment.jpg',
+          blobUrl: `https://store.public.blob.vercel-storage.com/${ALICE_BLOB_PREFIX}sweep-attachment.jpg`,
           originalName: 'sweep.jpg',
           fileSize: 10,
           mimeType: 'image/jpeg',
@@ -1302,7 +1307,7 @@ const ROUTES: Record<string, Partial<Record<Method, Entry>>> = {
         url: `${API}/upload/blob-complete`,
         body: {
           sessionId: t.session,
-          blobUrl: 'https://store.public.blob.vercel-storage.com/sweep-upload.jpg',
+          blobUrl: `https://store.public.blob.vercel-storage.com/${ALICE_BLOB_PREFIX}sweep-upload.jpg`,
           originalName: 'sweep.png',
           fileSize: 10,
           mimeType: 'image/png',

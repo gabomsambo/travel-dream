@@ -17,13 +17,15 @@ import { dispatchProcessors } from '@/lib/mass-upload/dispatch';
 import { extensionForMimeType } from '@/lib/image-upload';
 import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
 import {
-  deleteTikTokBlob,
-  deleteTikTokPrivateBlobs,
   isAllowedPrivateBlobUrl,
   putTikTokPrivateBlob,
   tikTokImportPrefix,
   tikTokPrivateBlobOptions,
 } from '@/lib/tiktok-private-blob';
+import {
+  releaseBlobIfUnreferencedByAnyTenant,
+  releaseBlobsIfUnreferencedByAnyTenant,
+} from '@/lib/shared-blob';
 import type { LinkSourceMeta, TikTokImageRef } from '@/types/link-import';
 
 export const runtime = 'nodejs';
@@ -335,9 +337,7 @@ export async function POST(
         // so the user's photos are not left behind in a bucket they cannot see.
         // This is one of the two places private-store URLs are accepted; the
         // public allow-list in `src/lib/blob-url.ts` never admits them.
-        await deleteTikTokBlob(blob.url).catch((cleanupError) => {
-          console.warn('[TikTok Photo Import] Failed to remove an image from a non-private store:', cleanupError);
-        });
+        await releaseBlobIfUnreferencedByAnyTenant(blob.url, {}, '[TikTok Photo Import]');
         throw new Error('Private Blob destination was not allowed');
       }
       uploadedUrls.push(blob.url);
@@ -409,12 +409,9 @@ export async function POST(
   } catch (error) {
     if (uploadedUrls.length > 0) {
       try {
-        const outcome = await deleteTikTokPrivateBlobs(uploadedUrls);
-        if (outcome.status === 'skipped') {
-          console.warn('[TikTok Photo Import] Skipped private image cleanup:', outcome.reason);
-        }
-      } catch (cleanupError) {
-        console.warn('[TikTok Photo Import] Failed to remove unregistered private image:', cleanupError);
+        await releaseBlobsIfUnreferencedByAnyTenant(uploadedUrls, {}, '[TikTok Photo Import]');
+      } catch {
+        console.warn('[TikTok Photo Import] Failed to remove unregistered private images');
       }
     }
     if (claim?.status === 'claimed' && userId && sourceId) {
@@ -428,7 +425,7 @@ export async function POST(
       console.warn('[TikTok Photo Import] Failed:', error.message);
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
-    console.error('[TikTok Photo Import] Unexpected failure:', error);
+    console.error('[TikTok Photo Import] Unexpected failure');
     return NextResponse.json({ error: GENERIC_FAILURE_MESSAGE }, { status: 502 });
   }
 }

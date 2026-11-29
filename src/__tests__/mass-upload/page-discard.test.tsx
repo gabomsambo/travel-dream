@@ -34,6 +34,9 @@ jest.mock('@/components/activity/activity-provider', () => ({
 }))
 
 jest.mock('@vercel/blob/client', () => ({ upload: jest.fn() }))
+jest.mock('@/lib/blob-upload-client', () => ({
+  prefixUserBlobPathname: jest.fn(async (pathname: string) => `u/${'a'.repeat(64)}/${pathname}`),
+}))
 
 jest.mock('next-auth/react', () => ({
   useSession: () => ({

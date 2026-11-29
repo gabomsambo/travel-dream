@@ -13,11 +13,10 @@ jest.mock('@/lib/auth-helpers', () => ({
 }));
 jest.mock('@/lib/tiktok-private-blob', () => ({
   ...jest.requireActual('@/lib/tiktok-private-blob'),
-  deleteTikTokPrivateBlobs: jest.fn(),
 }));
 
 import { del, list } from '@vercel/blob';
-import { deleteTikTokPrivateBlobs, tikTokImportPrefix } from '@/lib/tiktok-private-blob';
+import { tikTokImportPrefix } from '@/lib/tiktok-private-blob';
 import { requireAuthForApi } from '@/lib/auth-helpers';
 
 const PUBLIC_BLOB = 'https://store.public.blob.vercel-storage.com/alice-photo.jpg';
@@ -31,7 +30,7 @@ function route() {
   return require('@/app/api/data/delete-all/route') as { DELETE: () => Promise<Response> };
 }
 
-async function insertSource(id: string, type: string, uri: string, userId = ALICE.id) {
+async function insertSource(id: string, type: string, uri: string, userId: string = ALICE.id) {
   const { client } = require('@/db') as {
     client: { execute: (query: { sql: string; args: unknown[] }) => Promise<unknown> };
   };
@@ -61,16 +60,10 @@ async function insertAttachment(id: string, placeId: string, uri: string) {
   });
 }
 
-function publicDeleteBatches(): string[][] {
-  return (del as jest.Mock).mock.calls.map((call: unknown[]) =>
-    (Array.isArray(call[0]) ? call[0] : [call[0]]).map((url) => String(url)),
-  );
-}
-
-function privateDeleteBatches(): string[][] {
-  return (deleteTikTokPrivateBlobs as jest.Mock).mock.calls.map((call: unknown[]) =>
-    (Array.isArray(call[0]) ? call[0] : [call[0]]).map((url) => String(url)),
-  );
+function deletedUrls(access?: 'private'): string[] {
+  return (del as jest.Mock).mock.calls
+    .filter((call: unknown[]) => (call[1] as { access?: string } | undefined)?.access === access)
+    .flatMap((call: unknown[]) => (Array.isArray(call[0]) ? call[0] : [call[0]]).map(String));
 }
 
 function warnings(): string {
@@ -101,10 +94,9 @@ beforeEach(async () => {
   await client.execute({ sql: 'DELETE FROM merge_logs', args: [] });
   await resetTenantFixture();
   (requireAuthForApi as jest.Mock).mockResolvedValue(ALICE);
-  delete process.env.TIKTOK_PRIVATE_BLOB_READ_WRITE_TOKEN;
+  process.env.TIKTOK_PRIVATE_BLOB_READ_WRITE_TOKEN = 'vercel_blob_rw_private_token';
   (del as jest.Mock).mockReset().mockResolvedValue(undefined);
   (list as jest.Mock).mockReset().mockResolvedValue({ blobs: [], hasMore: false });
-  (deleteTikTokPrivateBlobs as jest.Mock).mockReset().mockResolvedValue({ status: 'deleted', count: 1 });
   await insertSource('src_alice_public', 'screenshot', PUBLIC_BLOB);
   await insertSource('src_alice_public_two', 'screenshot', SECOND_PUBLIC_BLOB);
   await insertSource('src_alice_private', 'screenshot', PRIVATE_BLOB);
@@ -119,18 +111,16 @@ describe('DELETE /api/data/delete-all', () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ success: true });
 
-    const publicBatches = publicDeleteBatches();
-    expect(publicBatches).toHaveLength(1);
-    expect(publicBatches[0]).toHaveLength(3);
-    expect(publicBatches[0]).toEqual(
+    const publicUrls = deletedUrls();
+    expect(publicUrls).toHaveLength(3);
+    expect(publicUrls).toEqual(
       expect.arrayContaining([FIXTURE.aliceSourceBlob, PUBLIC_BLOB, SECOND_PUBLIC_BLOB]),
     );
-    expect(publicBatches[0]).not.toContain(SAVED_POST);
-    expect(publicBatches[0]).not.toContain(EXTERNAL_PHOTO);
-    expect(publicBatches[0]).not.toContain(FIXTURE.bobSourceBlob);
+    expect(publicUrls).not.toContain(SAVED_POST);
+    expect(publicUrls).not.toContain(EXTERNAL_PHOTO);
+    expect(publicUrls).not.toContain(FIXTURE.bobSourceBlob);
 
-    const privateBatches = privateDeleteBatches();
-    expect(privateBatches).toEqual([[PRIVATE_BLOB]]);
+    expect(deletedUrls('private')).toContain(PRIVATE_BLOB);
 
     expect(await readCell('SELECT count(*) FROM sources WHERE user_id = ?', [ALICE.id])).toBe(0);
     expect(await readCell('SELECT count(*) FROM sources WHERE user_id = ?', [BOB.id])).toBe(1);
@@ -147,10 +137,8 @@ describe('DELETE /api/data/delete-all', () => {
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ success: true });
 
-    const privateBatches = privateDeleteBatches();
-    expect(privateBatches).toHaveLength(1);
-    expect(privateBatches[0]).toContain(PRIVATE_THUMB);
-    expect(publicDeleteBatches()[0]).not.toContain(PRIVATE_THUMB);
+    expect(deletedUrls('private')).toEqual(expect.arrayContaining([PRIVATE_BLOB, PRIVATE_THUMB]));
+    expect(deletedUrls()).not.toContain(PRIVATE_THUMB);
     expect(await readCell('SELECT count(*) FROM sources WHERE user_id = ?', [ALICE.id])).toBe(0);
   });
 
@@ -186,18 +174,17 @@ describe('DELETE /api/data/delete-all', () => {
 
   it('keeps deleting the other store when one deletion fails', async () => {
     (del as jest.Mock).mockRejectedValue(new Error('blob store unavailable'));
-    (deleteTikTokPrivateBlobs as jest.Mock).mockRejectedValue(new Error('TikTok private Blob storage is not configured'));
 
     const response = await route().DELETE();
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ success: true });
-    expect(privateDeleteBatches()).toEqual([[PRIVATE_BLOB]]);
+    expect(deletedUrls('private')).toContain(PRIVATE_BLOB);
     expect(await readCell('SELECT count(*) FROM sources WHERE user_id = ?', [ALICE.id])).toBe(0);
 
     const logged = warnings();
-    expect(logged).toContain('Public blob cleanup failed (3 URLs)');
-    expect(logged).toContain('Private TikTok blob cleanup failed (1 URLs)');
+    expect(logged).toContain('Failed to delete public blobs');
+    expect(logged).toContain('Failed to delete private blobs');
   });
 
   it('removes the caller\'s merge logs and dismissals and leaves the other tenant\'s, including a dismissal that names the caller\'s place', async () => {
@@ -238,12 +225,22 @@ describe('DELETE /api/data/delete-all', () => {
   });
 
   it('skips the private batch with a log line when the private store is not configured', async () => {
-    (deleteTikTokPrivateBlobs as jest.Mock).mockResolvedValue({ status: 'skipped', reason: 'not_configured', count: 1 });
+    delete process.env.TIKTOK_PRIVATE_BLOB_READ_WRITE_TOKEN;
 
     const response = await route().DELETE();
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ success: true });
-    expect(warnings()).toContain('Skipped private TikTok blob cleanup (1 URLs): not_configured');
+    expect(warnings()).toContain('Skipped the TikTok import sweep: not_configured');
+  });
+
+  it('preserves an image another tenant still references during delete-all', async () => {
+    await insertSource('src_bob_shared', 'screenshot', PUBLIC_BLOB, BOB.id);
+
+    const response = await route().DELETE();
+
+    expect(response.status).toBe(200);
+    expect(deletedUrls()).not.toContain(PUBLIC_BLOB);
+    expect(await readCell('SELECT uri FROM sources WHERE id = ?', ['src_bob_shared'])).toBe(PUBLIC_BLOB);
   });
 });

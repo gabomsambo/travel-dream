@@ -68,11 +68,19 @@ jest.mock('@/lib/auth-helpers', () => ({
 
 import { del } from '@vercel/blob';
 import { requireAuthForApi } from '@/lib/auth-helpers';
+import { userBlobPrefix } from '@/lib/blob-ownership';
 
 const BOB_BLOB = FIXTURE.bobSourceBlob;
+const ALICE_BLOB_PREFIX = userBlobPrefix(ALICE.id);
 
 const sourceStatus = (id: string) =>
   readCell('SELECT processing_status FROM sources WHERE id = ?', [id]);
+
+function deletedUrls(): string[] {
+  return (del as jest.Mock).mock.calls.flatMap((call: unknown[]) =>
+    (Array.isArray(call[0]) ? call[0] : [call[0]]).map(String),
+  );
+}
 
 const sessionMeta = (id: string) =>
   readCell('SELECT meta FROM upload_sessions WHERE id = ?', [id]).then(String);
@@ -95,7 +103,13 @@ beforeEach(async () => {
   (global.fetch as jest.Mock).mockResolvedValue({
     ok: true,
     status: 200,
-    arrayBuffer: async () => new ArrayBuffer(8),
+    headers: { get: () => null },
+    body: new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(8));
+        controller.close();
+      },
+    }),
   });
 });
 
@@ -357,7 +371,7 @@ describe('register duplicate branch scopes its rebuild sweep', () => {
     const response = await POST(
       apiRequest('http://t/api/mass-upload/register', 'POST', {
         sessionId: FIXTURE.aliceSession,
-        blobUrl: 'https://store.public.blob.vercel-storage.com/alice-duplicate.jpg',
+        blobUrl: `https://store.public.blob.vercel-storage.com/${ALICE_BLOB_PREFIX}alice-duplicate.jpg`,
         originalName: 'alice-duplicate.png',
         fileSize: 8,
         mimeType: 'image/png',
@@ -376,7 +390,7 @@ describe('register duplicate branch scopes its rebuild sweep', () => {
   });
 
   it('deletes an unreferenced blob when the open session already has those bytes', async () => {
-    const orphan = 'https://store.public.blob.vercel-storage.com/duplicate-orphan.jpg';
+    const orphan = `https://store.public.blob.vercel-storage.com/${ALICE_BLOB_PREFIX}duplicate-orphan.jpg`;
     const now = new Date().toISOString();
     await execute(
       `INSERT INTO sources
@@ -402,11 +416,11 @@ describe('register duplicate branch scopes its rebuild sweep', () => {
     expect(response.status).toBe(200);
     expect((await response.json()).status).toBe('duplicate');
     expect(del).toHaveBeenCalledTimes(1);
-    expect(del).toHaveBeenCalledWith(orphan);
+    expect(deletedUrls()).toContain(orphan);
   });
 
   it('leaves another tenant collection cover when the open session already has those bytes', async () => {
-    const cover = 'https://store.public.blob.vercel-storage.com/bob-collection-cover.jpg';
+    const cover = `https://store.public.blob.vercel-storage.com/${ALICE_BLOB_PREFIX}shared-collection-cover.jpg`;
     const now = new Date().toISOString();
     await execute('UPDATE collections SET cover_image_url = ? WHERE id = ?', [cover, FIXTURE.bobCollection]);
     await execute(
@@ -465,7 +479,7 @@ describe('cancel follows the session id, and a closed register will not delete a
   }
 
   it('deletes the caller\'s unreferenced upload and leaves another tenant\'s screenshot', async () => {
-    const orphan = 'https://store.public.blob.vercel-storage.com/alice-cancel-orphan.jpg';
+    const orphan = `https://store.public.blob.vercel-storage.com/${ALICE_BLOB_PREFIX}alice-cancel-orphan.jpg`;
     await insertAliceUpload('src_alice_orphan', orphan);
     await insertAliceUpload('src_alice_borrowed', FIXTURE.bobSourceBlob);
     (del as jest.Mock).mockClear();
@@ -476,7 +490,7 @@ describe('cancel follows the session id, and a closed register will not delete a
     );
 
     expect(response.status).toBe(200);
-    expect(del).toHaveBeenCalledWith(orphan);
+    expect(deletedUrls()).toContain(orphan);
     expect(del).not.toHaveBeenCalledWith(FIXTURE.bobSourceBlob);
     expect(await readCell('SELECT uri FROM sources WHERE id = ?', [FIXTURE.bobSource])).toBe(FIXTURE.bobSourceBlob);
     expect(await sourceStatus(FIXTURE.bobSource)).toBe('uploaded');
@@ -519,7 +533,7 @@ describe('cancel follows the session id, and a closed register will not delete a
     expect(await readCell('SELECT cover_image_url FROM collections WHERE id = ?', [FIXTURE.bobCollection])).toBe(cover);
   });
 
-  it('returns 409 and leaves another tenant\'s blob in place', async () => {
+  it('rejects another tenant\'s blob before checking or changing the session', async () => {
     await execute('UPDATE upload_sessions SET status = ? WHERE id = ?', ['cancelled', FIXTURE.aliceSession]);
     (del as jest.Mock).mockClear();
 
@@ -534,7 +548,7 @@ describe('cancel follows the session id, and a closed register will not delete a
       })
     );
 
-    expect(response.status).toBe(409);
+    expect(response.status).toBe(400);
     expect(del).not.toHaveBeenCalled();
     expect(await readCell('SELECT uri FROM sources WHERE id = ?', [FIXTURE.bobSource])).toBe(FIXTURE.bobSourceBlob);
     expect(await sourceStatus(FIXTURE.bobSource)).toBe('uploaded');
@@ -543,7 +557,7 @@ describe('cancel follows the session id, and a closed register will not delete a
   it('returns 409 and deletes a blob no tenant references', async () => {
     await execute('UPDATE upload_sessions SET status = ? WHERE id = ?', ['cancelled', FIXTURE.aliceSession]);
     (del as jest.Mock).mockClear();
-    const orphan = 'https://store.public.blob.vercel-storage.com/closed-orphan.jpg';
+    const orphan = `https://store.public.blob.vercel-storage.com/${ALICE_BLOB_PREFIX}closed-orphan.jpg`;
 
     const { POST } = require('@/app/api/mass-upload/register/route');
     const response = await POST(
@@ -561,7 +575,7 @@ describe('cancel follows the session id, and a closed register will not delete a
     expect(del).toHaveBeenCalledWith(orphan);
   });
 
-  it('returns 409 and leaves another tenant collection cover in place', async () => {
+  it('rejects an unowned image key before handling a closed session', async () => {
     const cover = 'https://store.public.blob.vercel-storage.com/bob-collection-cover.jpg';
     await execute('UPDATE collections SET cover_image_url = ? WHERE id = ?', [cover, FIXTURE.bobCollection]);
     await execute('UPDATE upload_sessions SET status = ? WHERE id = ?', ['cancelled', FIXTURE.aliceSession]);
@@ -578,7 +592,7 @@ describe('cancel follows the session id, and a closed register will not delete a
       })
     );
 
-    expect(response.status).toBe(409);
+    expect(response.status).toBe(400);
     expect(del).not.toHaveBeenCalled();
     expect(await readCell('SELECT cover_image_url FROM collections WHERE id = ?', [FIXTURE.bobCollection])).toBe(cover);
   });
@@ -616,7 +630,7 @@ describe('Path B — claiming a dangling session id cannot absorb foreign source
     const claimed = await blobComplete(
       apiRequest('http://t/api/upload/blob-complete', 'POST', {
         sessionId: ORPHANED_SESSION,
-        blobUrl: 'https://store.public.blob.vercel-storage.com/alice-1.jpg',
+        blobUrl: `https://store.public.blob.vercel-storage.com/${ALICE_BLOB_PREFIX}alice-1.jpg`,
         originalName: 'alice-1.png',
         fileSize: 10,
         mimeType: 'image/png',
@@ -628,7 +642,7 @@ describe('Path B — claiming a dangling session id cannot absorb foreign source
     const registered = await register(
       apiRequest('http://t/api/mass-upload/register', 'POST', {
         sessionId: ORPHANED_SESSION,
-        blobUrl: 'https://store.public.blob.vercel-storage.com/alice-2.jpg',
+        blobUrl: `https://store.public.blob.vercel-storage.com/${ALICE_BLOB_PREFIX}alice-2.jpg`,
         originalName: 'alice-2.png',
         fileSize: 10,
         mimeType: 'image/png',

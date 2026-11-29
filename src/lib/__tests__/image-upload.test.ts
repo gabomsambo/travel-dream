@@ -13,6 +13,7 @@ import {
   isOwnedCoverBlobUrl,
   isSafeBlobPathname,
 } from '@/lib/image-upload';
+import { userBlobPrefix } from '@/lib/blob-ownership';
 
 describe('extensionForMimeType', () => {
   it.each([
@@ -87,6 +88,10 @@ describe('isSafeBlobPathname', () => {
     ['a backslash', 'collections\\col_1\\cover.jpg'],
     ['a NUL byte', 'collections/col_1/cover\u0000.jpg'],
     ['a newline', 'collections/col_1/cover\n.jpg'],
+    ['encoded traversal', 'u/abc/%2e%2e/other.jpg'],
+    ['encoded separator', 'u/abc/one%2f..%2fother.jpg'],
+    ['encoded backslash', 'u/abc/one%5cother.jpg'],
+    ['malformed escape', 'u/abc/photo%ZZ.jpg'],
     ['an empty key', ''],
   ])('rejects %s', (_label, pathname) => {
     expect(isSafeBlobPathname(pathname)).toBe(false);
@@ -95,9 +100,19 @@ describe('isSafeBlobPathname', () => {
 
 describe('isOwnedCoverBlobUrl', () => {
   const HOST = 'https://teststore.public.blob.vercel-storage.com';
+  const prefix = userBlobPrefix('user_cover');
 
   it('recognises a cover this collection uploaded', () => {
-    expect(isOwnedCoverBlobUrl(`${HOST}/collections/col_1/cover-1.jpg`, 'col_1')).toBe(true);
+    expect(isOwnedCoverBlobUrl(`${HOST}/${prefix}collections/col_1/cover-1.jpg`, 'col_1', prefix)).toBe(true);
+  });
+
+  it('recognises an existing unprefixed cover for its collection', () => {
+    expect(isOwnedCoverBlobUrl(`${HOST}/collections/col_1/cover-1.jpg`, 'col_1', prefix)).toBe(true);
+  });
+
+  it('rejects a cover key under another user prefix', () => {
+    const otherPrefix = userBlobPrefix('user_other');
+    expect(isOwnedCoverBlobUrl(`${HOST}/${otherPrefix}collections/col_1/cover-1.jpg`, 'col_1', prefix)).toBe(false);
   });
 
   it.each([
@@ -108,7 +123,7 @@ describe('isOwnedCoverBlobUrl', () => {
     ['null', null],
     ['undefined', undefined],
   ])('does not claim ownership of %s', (_label, url) => {
-    expect(isOwnedCoverBlobUrl(url as string, 'col_1')).toBe(false);
+    expect(isOwnedCoverBlobUrl(url as string, 'col_1', prefix)).toBe(false);
   });
 
   // `PATCH /api/collections/[id]` stores `coverImageUrl` as a plain string, so a
@@ -118,6 +133,6 @@ describe('isOwnedCoverBlobUrl', () => {
     ['a look-alike host', 'https://public.blob.vercel-storage.com.evil.test/collections/col_1/cover-1.jpg'],
     ['a plaintext blob host', 'http://teststore.public.blob.vercel-storage.com/collections/col_1/cover-1.jpg'],
   ])('does not claim ownership of a matching path on %s', (_label, url) => {
-    expect(isOwnedCoverBlobUrl(url, 'col_1')).toBe(false);
+    expect(isOwnedCoverBlobUrl(url, 'col_1', prefix)).toBe(false);
   });
 });

@@ -3,6 +3,7 @@
 import { useState, useRef, useCallback } from 'react'
 import { Upload, X, Image, AlertCircle, CheckCircle2 } from 'lucide-react'
 import { upload } from '@vercel/blob/client'
+import { prefixUserBlobPathname } from '@/lib/blob-upload-client'
 import { Button } from "@/components/adapters/button"
 import { Badge } from "@/components/adapters/badge"
 import { Card } from "@/components/adapters/card"
@@ -67,7 +68,7 @@ export function ScreenshotUploader({
     // Generate a unique filename with timestamp
     const timestamp = Date.now()
     const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
-    const filename = `screenshots/${sessionId}/${timestamp}-${fileId}.${ext}`
+    const filename = await prefixUserBlobPathname(`screenshots/${sessionId}/${timestamp}-${fileId}.${ext}`)
 
     // Upload directly to Vercel Blob (bypasses serverless function limits)
     const blob = await upload(filename, file, {

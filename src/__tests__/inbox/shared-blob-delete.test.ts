@@ -32,6 +32,12 @@ const PRIVATE_THUMB = 'https://travel-dream.private.blob.vercel-storage.com/thum
 
 const mockDel = del as jest.Mock;
 
+function deletedUrls(): string[] {
+  return mockDel.mock.calls.flatMap((call: unknown[]) =>
+    (Array.isArray(call[0]) ? call[0] : [call[0]]).map(String),
+  );
+}
+
 async function insertSharedScreenshotSource(id: string, userId: string, uri: string, thumb?: string) {
   const { client } = require('@/db') as {
     client: { execute: (q: { sql: string; args: unknown[] }) => Promise<unknown> };
@@ -129,7 +135,7 @@ describe('shared blob cleanup on delete', () => {
     await deleteSource('src_orphan', ALICE.id);
 
     expect(mockDel).toHaveBeenCalledTimes(1);
-    expect(mockDel).toHaveBeenCalledWith(ORPHAN_BLOB);
+    expect(deletedUrls()).toContain(ORPHAN_BLOB);
   });
 
   it('deletes the private thumbnail a source meta names when the source is deleted', async () => {
@@ -140,7 +146,10 @@ describe('shared blob cleanup on delete', () => {
 
       await deleteSource('src_imported_photo', ALICE.id);
 
-      expect(mockDel).toHaveBeenCalledWith(PRIVATE_THUMB, expect.objectContaining({ access: 'private' }));
+      expect(mockDel).toHaveBeenCalledWith(
+        expect.arrayContaining([PRIVATE_PHOTO, PRIVATE_THUMB]),
+        expect.objectContaining({ access: 'private' }),
+      );
       expect(await readCell('SELECT id FROM sources WHERE id = ?', ['src_imported_photo'])).toBeUndefined();
     } finally {
       if (priorToken === undefined) delete process.env.TIKTOK_PRIVATE_BLOB_READ_WRITE_TOKEN;
@@ -177,18 +186,17 @@ describe('shared blob cleanup on delete', () => {
     expect(result.deleted).toBe(3);
 
     expect(mockDel).not.toHaveBeenCalledWith(SHARED_BLOB);
-    expect(mockDel).toHaveBeenCalledWith(ORPHAN_BLOB);
-    expect(mockDel).toHaveBeenCalledWith(FIXTURE.aliceSourceBlob);
+    expect(deletedUrls()).toEqual(expect.arrayContaining([ORPHAN_BLOB, FIXTURE.aliceSourceBlob]));
     expect(await readCell('SELECT uri FROM attachments WHERE id = ?', ['att_clear'])).toBe(SHARED_BLOB);
   });
 
-  it('does not treat another tenant attachment as a reference when deleting a source', async () => {
+  it('keeps a blob referenced by another tenant when deleting a source', async () => {
     await insertSharedScreenshotSource('src_alice_only', ALICE.id, SHARED_BLOB);
     await insertPlaceAttachment('att_bob', FIXTURE.bobPlace, SHARED_BLOB);
 
     await deleteSource('src_alice_only', ALICE.id);
 
-    expect(mockDel).toHaveBeenCalledWith(SHARED_BLOB);
+    expect(mockDel).not.toHaveBeenCalledWith(SHARED_BLOB);
     expect(await readCell('SELECT uri FROM attachments WHERE id = ?', ['att_bob'])).toBe(SHARED_BLOB);
   });
 });

@@ -13,6 +13,7 @@ export const SPEND_PROVIDERS = [
   'openai',
   'anthropic',
   'blob-bytes',
+  'blob-uploads',
 ] as const;
 
 export type SpendProvider = (typeof SPEND_PROVIDERS)[number];
@@ -54,6 +55,9 @@ const DEFAULT_LIMITS: Record<SpendProvider, SpendLimits> = {
   // Blob token issuance reserves the full allowed 10 MiB, not client metadata.
   // Supports a 500-image batch at the 10 MiB token maximum while bounding abuse.
   'blob-bytes': { global: 10 * 1024 * 1024 * 1024, user: 5 * 1024 * 1024 * 1024 },
+  // One count is reserved for each client upload token; max-size byte reservations
+  // remain separately bounded by `blob-bytes`.
+  'blob-uploads': { global: 10_000, user: 500 },
 };
 
 export const RESERVE_SCRIPT = `

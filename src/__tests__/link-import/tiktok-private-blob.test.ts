@@ -217,7 +217,7 @@ describe('deleteTikTokImportsForUser', () => {
       hasMore: false,
     });
 
-    await expect(deleteTikTokImportsForUser('user-alice')).resolves.toEqual({ status: 'deleted', count: 2 });
+    await expect(deleteTikTokImportsForUser('user-alice', async () => new Set())).resolves.toEqual({ status: 'deleted', count: 2 });
 
     expect(list).toHaveBeenCalledTimes(1);
     expect(list).toHaveBeenCalledWith({ prefix, limit: 1000, token: 'vercel_blob_rw_private_token' });
@@ -234,19 +234,34 @@ describe('deleteTikTokImportsForUser', () => {
       .mockResolvedValueOnce({ blobs: [{ url: first }], hasMore: true, cursor: 'next-page' })
       .mockResolvedValueOnce({ blobs: [{ url: second }], hasMore: false });
 
-    await expect(deleteTikTokImportsForUser('user-alice')).resolves.toEqual({ status: 'deleted', count: 2 });
+    await expect(deleteTikTokImportsForUser('user-alice', async () => new Set())).resolves.toEqual({ status: 'deleted', count: 2 });
 
     expect(list).toHaveBeenNthCalledWith(2, { prefix, limit: 1000, token: 'vercel_blob_rw_private_token', cursor: 'next-page' });
     expect(del).toHaveBeenCalledWith([first, second], options);
   });
 
+  it('keeps any listed URL that another tenant still references', async () => {
+    process.env.TIKTOK_PRIVATE_BLOB_READ_WRITE_TOKEN = 'vercel_blob_rw_private_token';
+    const prefix = tikTokImportPrefix('user-alice');
+    const shared = `${STORE}/${prefix}post/1.jpg`;
+    const orphan = `${STORE}/${prefix}post/2.jpg`;
+    (list as jest.Mock).mockResolvedValue({ blobs: [{ url: shared }, { url: orphan }], hasMore: false });
+    const checkReferences = jest.fn(async (urls: string[]) => new Set([urls[0]]));
+
+    await expect(deleteTikTokImportsForUser('user-alice', checkReferences)).resolves.toEqual({ status: 'deleted', count: 1 });
+
+    expect(checkReferences).toHaveBeenCalledWith([shared, orphan]);
+    expect(del).toHaveBeenCalledWith([orphan], options);
+    expect(del).not.toHaveBeenCalledWith(expect.arrayContaining([shared]), options);
+  });
+
   it('sends nothing to the store when the prefix is empty or the store is not configured', async () => {
-    await expect(deleteTikTokImportsForUser('user-alice')).resolves.toEqual({ status: 'skipped', reason: 'not_configured' });
+    await expect(deleteTikTokImportsForUser('user-alice', async () => new Set())).resolves.toEqual({ status: 'skipped', reason: 'not_configured' });
     expect(list).not.toHaveBeenCalled();
 
     process.env.TIKTOK_PRIVATE_BLOB_READ_WRITE_TOKEN = 'vercel_blob_rw_private_token';
     (list as jest.Mock).mockResolvedValue({ blobs: [], hasMore: false });
-    await expect(deleteTikTokImportsForUser('user-alice')).resolves.toEqual({ status: 'deleted', count: 0 });
+    await expect(deleteTikTokImportsForUser('user-alice', async () => new Set())).resolves.toEqual({ status: 'deleted', count: 0 });
     expect(del).not.toHaveBeenCalled();
   });
 });

@@ -35,6 +35,7 @@ jest.mock('@/lib/photo-sources', () => {
 
 jest.mock('@/lib/photo-sources/google-resolver', () => ({
   resolveGooglePhoto: jest.fn(),
+  snapGooglePhotoWidth: (width: number) => width <= 448 ? 256 : width <= 920 ? 640 : width <= 1560 ? 1200 : 1920,
 }));
 
 // ── Imports (after mocks) ──────────────────────────────────────────────

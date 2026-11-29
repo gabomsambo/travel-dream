@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers'
 import { readOwnedPlace } from '@/lib/review/place-access'
-import { lookupBranches } from '@/lib/review/places-lookup'
+import { lookupBranches, reviewPlacesLive } from '@/lib/review/places-lookup'
 
 function defaultQuery(place: { name: string; city: string | null; country: string | null }): string {
   return [place.name, place.city, place.country].filter((part) => part && part.trim()).join(', ')
@@ -22,7 +22,11 @@ export async function GET(
     if (owned.response) return owned.response
     const supplied = request.nextUrl.searchParams.get('q')
     const query = (supplied === null ? defaultQuery(owned.place) : supplied).slice(0, 200)
-    const looked = await lookupBranches(query)
+    const sessionToken = request.nextUrl.searchParams.get('sessionToken')
+    if (reviewPlacesLive() && (!sessionToken || sessionToken.length > 128)) {
+      return NextResponse.json({ status: 'error', message: 'sessionToken is required' }, { status: 400 })
+    }
+    const looked = await lookupBranches(query, user.id, sessionToken)
     return NextResponse.json({ candidates: looked.value, unavailable: looked.unavailable })
   } catch (error) {
     if (isAuthError(error)) {

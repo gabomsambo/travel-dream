@@ -1,6 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { parseAddressComponents } from '@/lib/address-parser';
 import { GOOGLE_PLACES_LANGUAGE } from '@/lib/city-names';
 import { usablePin } from '@/lib/place-coords';
+import { cacheKey, getOrLoadCachedJson } from '@/lib/redis-json-cache';
+import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
 import type { GeminiExtractedPlace, PipelinePlace } from '@/types/extraction-pipeline';
 
 // ─── Internal Types ───────────────────────────────────────────────────────────
@@ -75,7 +78,7 @@ export class GooglePlacesEnrichmentService {
    * is unavailable, so the caller can retry the screenshot instead of persisting
    * half-enriched places.
    */
-  async enrichPlaces(places: GeminiExtractedPlace[], signal?: AbortSignal): Promise<PipelinePlace[]> {
+  async enrichPlaces(places: GeminiExtractedPlace[], userId = 'system:places-enrichment', signal?: AbortSignal): Promise<PipelinePlace[]> {
     // Local to this call: the service is a module-level singleton and several
     // screenshots enrich concurrently, so shared cache state would let one
     // screenshot drop another's in-flight lookups and pay Google twice.
@@ -87,7 +90,7 @@ export class GooglePlacesEnrichmentService {
       while (cursor < places.length) {
         const index = cursor++;
         signal?.throwIfAborted();
-        enriched[index] = await this.enrichOne(places[index], cache, signal);
+        enriched[index] = await this.enrichOne(places[index], cache, userId, signal);
       }
     };
 
@@ -103,6 +106,7 @@ export class GooglePlacesEnrichmentService {
   private async enrichOne(
     place: GeminiExtractedPlace,
     cache: LookupCache,
+    userId: string,
     signal?: AbortSignal
   ): Promise<PipelinePlace> {
     const base: PipelinePlace = {
@@ -122,7 +126,7 @@ export class GooglePlacesEnrichmentService {
     const cacheKey = this.buildCacheKey(place.name, place.city, place.country);
     let lookup = cache.get(cacheKey);
     if (!lookup) {
-      lookup = this.lookup(place, signal);
+      lookup = this.lookup(place, userId, signal);
       cache.set(cacheKey, lookup);
       // A failed lookup must not be remembered as an answer.
       const pending = lookup;
@@ -138,14 +142,28 @@ export class GooglePlacesEnrichmentService {
 
   private async lookup(
     place: GeminiExtractedPlace,
+    userId: string,
     signal?: AbortSignal
   ): Promise<GoogleEnrichmentResult | null> {
-    const placeId = await this.autocomplete(place, signal);
-    if (!placeId) return null;
-    return await this.getDetails(placeId, signal);
+    const queryKey = this.buildCacheKey(place.name, place.city, place.country);
+    const cached = await getOrLoadCachedJson<{ value: GoogleEnrichmentResult | null }>(
+      cacheKey('places-query', queryKey),
+      60 * 60 * 12,
+      async () => {
+        const sessionToken = randomUUID();
+        const placeId = await this.autocomplete(place, sessionToken, userId, signal);
+        return { value: placeId ? await this.getDetails(placeId, sessionToken, userId, signal) : null };
+      },
+    );
+    return cached.value;
   }
 
-  private async autocomplete(place: GeminiExtractedPlace, signal?: AbortSignal): Promise<string | null> {
+  private async autocomplete(
+    place: GeminiExtractedPlace,
+    sessionToken: string,
+    userId: string,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
     const queryParts = [place.name];
     if (place.city) queryParts.push(place.city);
     if (place.country) queryParts.push(place.country);
@@ -157,18 +175,41 @@ export class GooglePlacesEnrichmentService {
     url.searchParams.set('types', 'establishment|geocode');
     // English locality names, matching the Add Place picker and details route.
     url.searchParams.set('language', GOOGLE_PLACES_LANGUAGE);
+    // Bills the paired details call inside the same session instead of alone.
+    url.searchParams.set('sessiontoken', sessionToken);
 
     const data = await this.callGoogle<{ predictions?: Array<{ place_id: string }> }>(
       url,
-      `autocomplete "${query}"`,
-      signal
+      'autocomplete',
+      'places-autocomplete',
+      userId,
+      signal,
     );
     if (!data) return null;
 
     return data.predictions?.[0]?.place_id ?? null;
   }
 
-  private async getDetails(placeId: string, signal?: AbortSignal): Promise<GoogleEnrichmentResult | null> {
+  private async getDetails(
+    placeId: string,
+    sessionToken: string,
+    userId: string,
+    signal?: AbortSignal,
+  ): Promise<GoogleEnrichmentResult | null> {
+    const cached = await getOrLoadCachedJson<{ value: GoogleEnrichmentResult | null }>(
+      cacheKey('places-details', placeId),
+      60 * 60 * 24 * 7,
+      async () => ({ value: await this.fetchDetails(placeId, sessionToken, userId, signal) }),
+    );
+    return cached.value;
+  }
+
+  private async fetchDetails(
+    placeId: string,
+    sessionToken: string,
+    userId: string,
+    signal?: AbortSignal,
+  ): Promise<GoogleEnrichmentResult | null> {
     const url = new URL('https://maps.googleapis.com/maps/api/place/details/json');
     url.searchParams.set('place_id', placeId);
     url.searchParams.set('key', this.apiKey);
@@ -177,6 +218,7 @@ export class GooglePlacesEnrichmentService {
       'place_id,name,formatted_address,geometry,address_components,opening_hours'
     );
     url.searchParams.set('language', GOOGLE_PLACES_LANGUAGE);
+    url.searchParams.set('sessiontoken', sessionToken);
 
     const data = await this.callGoogle<{
       result?: {
@@ -185,7 +227,7 @@ export class GooglePlacesEnrichmentService {
         geometry?: { location: { lat: number; lng: number } };
         address_components?: AddressComponent[];
       };
-    }>(url, `details ${placeId}`, signal);
+    }>(url, 'details', 'places-details', userId, signal);
 
     if (!data?.result) return null;
 
@@ -223,6 +265,8 @@ export class GooglePlacesEnrichmentService {
   private async callGoogle<T extends object>(
     url: URL,
     label: string,
+    provider: 'places-autocomplete' | 'places-details',
+    userId: string,
     signal?: AbortSignal
   ): Promise<(T & { status?: string }) | null> {
     let lastError: string = 'unknown error';
@@ -234,6 +278,7 @@ export class GooglePlacesEnrichmentService {
 
       let res: Response;
       try {
+        await reserveSpend(provider, userId);
         res = await fetch(url.toString(), {
           signal: AbortSignal.any(
             [signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)].filter((s): s is AbortSignal => Boolean(s))
@@ -241,6 +286,7 @@ export class GooglePlacesEnrichmentService {
         });
       } catch (err) {
         if (signal?.aborted) throw err;
+        if (err instanceof SpendLimitError) throw err;
         lastError = `network error: ${err instanceof Error ? err.message : String(err)}`;
         continue;
       }

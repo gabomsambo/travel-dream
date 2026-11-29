@@ -16,8 +16,13 @@ jest.mock('@/lib/auth-helpers', () => ({
   requireAuthForApi: jest.fn(),
   isAuthError: jest.fn((e: unknown) => e instanceof Error && e.message === 'Unauthorized'),
 }));
+jest.mock('@/lib/spend-guard', () => ({
+  reserveSpend: jest.fn().mockResolvedValue(undefined),
+  SpendLimitError: class SpendLimitError extends Error { code = 'limit'; },
+}));
 jest.mock('@/lib/photo-sources/google-resolver', () => ({
   resolveGooglePhoto: jest.fn(),
+  snapGooglePhotoWidth: (width: number) => width <= 448 ? 256 : width <= 920 ? 640 : width <= 1560 ? 1200 : 1920,
 }));
 
 import { NextRequest } from 'next/server';
@@ -73,7 +78,7 @@ describe('photo resolve self-heal', () => {
 
     expect(res.status).toBe(302);
     expect(res.headers.get('Location')).toBe('https://lh3/fresh');
-    expect(mockResolve).toHaveBeenCalledWith(OLD, 400, 'https://maps.google.com/contrib/julio');
+    expect(mockResolve).toHaveBeenCalledWith(OLD, 256, 'https://maps.google.com/contrib/julio', ALICE.id);
     const r = await row('att_alice');
     expect(r.source_id).toBe(FRESH.name);
     expect(r.width).toBe(1200);

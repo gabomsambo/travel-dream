@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { AttributionMeta } from '@/db/schema/attachments';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { attachPhotoFromSource } from '@/lib/place-photos';
+import { isGooglePhotoName } from '@/lib/google-photo-name';
 
 export const runtime = 'nodejs';
 
@@ -50,6 +51,10 @@ const BodySchema = z.object({
   attribution: AttributionSchema,
   caption: z.string().optional(),
   primary: z.enum(['if-first', 'always']).optional(),
+}).superRefine((body, ctx) => {
+  if (body.source === 'google_places' && !isGooglePhotoName(body.sourceId)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['sourceId'], message: 'Invalid Google photo name' });
+  }
 });
 
 export async function POST(

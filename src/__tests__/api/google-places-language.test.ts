@@ -5,6 +5,11 @@ jest.mock('@/lib/auth-helpers', () => ({
   requireAuthForApi: jest.fn(),
   isAuthError: jest.fn((err: unknown) => err instanceof Error && err.message === 'Unauthorized'),
 }));
+jest.mock('@/lib/spend-guard', () => ({ reserveSpend: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('@/lib/redis-json-cache', () => ({
+  cacheKey: (_namespace: string, input: string) => input,
+  getOrLoadCachedJson: async (_key: string, _ttl: number, load: () => Promise<unknown>) => load(),
+}));
 
 import { NextRequest } from 'next/server';
 import { GET as autocompleteGET } from '@/app/api/google-places/autocomplete/route';
@@ -31,12 +36,19 @@ describe('Google Places language', () => {
       json: async () => ({ status: 'ZERO_RESULTS', predictions: [] }),
     });
 
-    const res = await autocompleteGET(req('/api/google-places/autocomplete?input=Miradouro'));
+    const res = await autocompleteGET(req('/api/google-places/autocomplete?input=Miradouro&sessionToken=session_1'));
     expect(res.status).toBe(200);
 
     const url = new URL((global.fetch as jest.Mock).mock.calls[0][0] as string);
     expect(url.searchParams.get('language')).toBe('en');
     expect(url.searchParams.get('input')).toBe('Miradouro');
+    expect(url.searchParams.get('sessiontoken')).toBe('session_1');
+  });
+
+  it('rejects autocomplete without a billing session token before calling Google', async () => {
+    const res = await autocompleteGET(req('/api/google-places/autocomplete?input=Miradouro'));
+    expect(res.status).toBe(400);
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 
   it('asks place details for English address components', async () => {

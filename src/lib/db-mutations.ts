@@ -2281,7 +2281,20 @@ export interface ClaimAttempt {
 }
 
 /**
- * Atomically claim the oldest claimable queued source.
+ * Atomically claim the next claimable queued source, round-robin across users.
+ *
+ * Global FIFO lets one account's large batch monopolize every claim until it
+ * drains. Instead, the queue serves the user who was served longest ago: each
+ * user's most recent claim is tracked by the newest `processing_started_at`
+ * across all their sources (completed and deferred rows keep it, so a turn is
+ * never forgotten when the item leaves the active set). Claimable rows order by
+ * that turn, then FIFO within the user.
+ *
+ * This is true round-robin: after a user takes a turn its next item goes behind
+ * every user who has been served less recently, so one user's batch cannot take
+ * consecutive turns ahead of another user's queued item. Users who have never
+ * been served sort first, oldest created first. `served_count` and then `id`
+ * break residual ties (including same-millisecond claims) deterministically.
  *
  * Sources backing off after an interruption (`next_attempt_at` in the future)
  * are not candidates; NULL means ready, so pre-existing rows and freshly queued
@@ -2294,15 +2307,31 @@ export async function claimNextQueuedSource(
 ): Promise<ClaimAttempt> {
   return withErrorHandling(async () => {
     const nowIso = new Date().toISOString();
+    const userTurns = db.select({
+      userId: sourcesCurrentSchema.userId,
+      lastTurn: sql<string | null>`MAX(${sourcesCurrentSchema.processingStartedAt})`.as('last_turn'),
+      servedCount: sql<number>`COUNT(${sourcesCurrentSchema.processingStartedAt})`.as('served_count'),
+    })
+      .from(sourcesCurrentSchema)
+      .groupBy(sourcesCurrentSchema.userId)
+      .as('user_turns');
+
     const candidates = await db.select({
       id: sourcesCurrentSchema.id,
     })
       .from(sourcesCurrentSchema)
+      .leftJoin(userTurns, eq(userTurns.userId, sourcesCurrentSchema.userId))
       .where(and(
         eq(sourcesCurrentSchema.processingStatus, 'queued'),
         isClaimableNow(nowIso)
       ))
-      .orderBy(sourcesCurrentSchema.createdAt)
+      .orderBy(
+        sql`user_turns.last_turn IS NOT NULL`,
+        sql`user_turns.last_turn`,
+        sql`user_turns.served_count`,
+        sourcesCurrentSchema.createdAt,
+        sourcesCurrentSchema.id,
+      )
       .limit(candidateLimit);
 
     for (const candidate of candidates) {

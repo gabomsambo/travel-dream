@@ -2,6 +2,23 @@
  * @jest-environment node
  */
 
+jest.mock('@/lib/spend-guard', () => ({ reserveSpend: jest.fn().mockResolvedValue(undefined) }));
+const mockCacheValues = new Map<string, unknown>();
+jest.mock('@/lib/redis-json-cache', () => ({
+  cacheKey: (_namespace: string, input: string) => input,
+  getOrLoadCachedJson: async (
+    key: string,
+    _ttl: number,
+    load: () => Promise<unknown>,
+    shouldCache?: (value: unknown) => boolean,
+  ) => {
+    if (mockCacheValues.has(key)) return mockCacheValues.get(key);
+    const value = await load();
+    if (!shouldCache || shouldCache(value)) mockCacheValues.set(key, value);
+    return value;
+  },
+}));
+
 process.env.GOOGLE_PLACES_API_KEY = 'test-google-key';
 
 import googleAdapter, {
@@ -22,6 +39,7 @@ function jsonResponse(body: unknown, init: { status?: number } = {}) {
 }
 
 beforeEach(() => {
+  mockCacheValues.clear();
   global.fetch = jest.fn() as unknown as typeof fetch;
 });
 
@@ -96,6 +114,47 @@ describe('google-places adapter', () => {
       googlePlaceId: 'gpl_x',
     });
     expect(result.items).toEqual([]);
+  });
+
+  it('caches Google photo-search results app-wide by Google Place id', async () => {
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(jsonResponse({ id: 'gpl_shared', photos: [{ name: 'places/gpl_shared/photos/P1' }] }))
+      .mockResolvedValueOnce(jsonResponse({ photoUri: 'https://lh3.googleusercontent.com/one' }));
+
+    const first = await googleAdapter.search({ query: 'first', placeId: 'local-a', googlePlaceId: 'gpl_shared' });
+    const second = await googleAdapter.search({ query: 'second', placeId: 'local-b', googlePlaceId: 'gpl_shared' });
+
+    expect(second).toEqual(first);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('returns resolvable photos and retries a search whose thumbnail fetch failed', async () => {
+    const details = {
+      id: 'gpl_broken',
+      photos: [
+        { name: 'places/gpl_broken/photos/P1' },
+        { name: 'places/gpl_broken/photos/P2' },
+      ],
+    };
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(jsonResponse(details))
+      .mockResolvedValueOnce(jsonResponse({ photoUri: 'https://lh3.googleusercontent.com/one' }))
+      .mockResolvedValueOnce(jsonResponse({}, { status: 500 }));
+
+    const partial = await googleAdapter.search({ query: 'x', placeId: 'plc', googlePlaceId: 'gpl_broken' });
+    expect(partial.items).toHaveLength(1);
+    expect(partial.items[0].thumbnailUrl).toBe('https://lh3.googleusercontent.com/one');
+    expect(global.fetch).toHaveBeenCalledTimes(3);
+
+    (global.fetch as jest.Mock)
+      .mockResolvedValueOnce(jsonResponse(details))
+      .mockResolvedValueOnce(jsonResponse({ photoUri: 'https://lh3.googleusercontent.com/retry-one' }))
+      .mockResolvedValueOnce(jsonResponse({ photoUri: 'https://lh3.googleusercontent.com/retry-two' }));
+
+    const retried = await googleAdapter.search({ query: 'x', placeId: 'plc', googlePlaceId: 'gpl_broken' });
+    expect(retried.items).toHaveLength(2);
+    expect(retried.items[1].thumbnailUrl).toBe('https://lh3.googleusercontent.com/retry-two');
+    expect(global.fetch).toHaveBeenCalledTimes(6);
   });
 });
 

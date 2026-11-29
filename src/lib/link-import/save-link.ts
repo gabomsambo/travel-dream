@@ -243,10 +243,12 @@ function shouldRequeueExisting(
   priorCaption: string | undefined,
   caption: string | undefined,
   hasPlaces: boolean,
+  hasRetainedExtraction: boolean,
 ): boolean {
   if (status === 'failed' || status === 'stalled') return true;
-  if (status === 'completed' && !hasPlaces) return true;
   const captionChanged = Boolean(caption) && caption !== priorCaption;
+  if (captionChanged && hasRetainedExtraction) return false;
+  if (status === 'completed' && !hasPlaces) return true;
   if (captionChanged) return true;
   return false;
 }
@@ -282,11 +284,13 @@ async function refreshExistingLink(
   const priorCaption = priorLink?.captionText;
   const mergedCaption = caption || priorCaption || details.caption;
   const hasPlaces = await sourceHasLinkedPlaces(tdb, existing.id);
+  const hasRetainedExtraction = Boolean(priorMeta.massUpload?.extraction);
   const requeue = shouldRequeueExisting(
     existing.processingStatus,
     priorCaption,
     mergedCaption,
     hasPlaces,
+    hasRetainedExtraction,
   );
   const metaLink = buildLinkMeta(
     parsed,
@@ -321,7 +325,10 @@ async function refreshExistingLink(
       : {}),
     link: metaLink,
   };
-  if (requeue) nextMeta = metaWithoutCachedExtraction(nextMeta);
+  // Caption changes update the source context, but do not throw away a paid
+  // Gemini extraction. It remains valid for the same saved social post.
+  const captionChanged = Boolean(mergedCaption) && mergedCaption !== priorCaption;
+  if (requeue && !captionChanged) nextMeta = metaWithoutCachedExtraction(nextMeta);
 
   const nextUri = link.needsResolution
     ? existing.uri

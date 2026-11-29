@@ -18,6 +18,7 @@ jest.mock('@google/generative-ai', () => {
     })),
   };
 });
+jest.mock('@/lib/spend-guard', () => ({ reserveSpend: jest.fn().mockResolvedValue(undefined) }));
 
 // Mock PLACE_KINDS used by normalizePlaces
 jest.mock('@/types/database', () => ({
@@ -75,13 +76,52 @@ describe('GeminiExtractionService', () => {
     jest.useRealTimers();
   });
 
-  it('normalizes invalid kind to landmark', async () => {
+  it('bounds the place list instead of discarding an over-long response', async () => {
     mockGenerateContent.mockResolvedValue(
-      createGeminiResponse([{ ...validPlace, kind: 'invalid_kind' }])
+      createGeminiResponse(Array.from({ length: 26 }, (_, i) => ({ ...validPlace, name: `Place ${i}` }))),
     );
 
-    const result = await service.extractFromImage(pngBuffer, 'test.png');
+    const result = await service.extractFromImage(pngBuffer, 'test.png', 'user-a');
+    expect(result.places).toHaveLength(25);
+    expect(result.places[24].name).toBe('Place 24');
+  });
+
+  it('coerces a malformed paid response rather than failing the screenshot', async () => {
+    mockGenerateContent.mockResolvedValue(
+      createGeminiResponse(
+        [{
+          name: 'Bistro',
+          kind: 'Restaurant',
+          city: 'Paris',
+          country: 'France',
+          description: 'x'.repeat(1300),
+          tags: Array.from({ length: 25 }, (_, i) => `tag-${i}`),
+          confidence: 5,
+          recommendedBy: 'y'.repeat(200),
+          unexpected: 'ignored',
+        }],
+        { platform: 'instagram', textDensity: 'Medium' },
+      ),
+    );
+
+    const result = await service.extractFromText('caption', 'tiktok', 'user-a');
+    expect(result.places).toHaveLength(1);
     expect(result.places[0].kind).toBe('landmark');
+    expect(result.places[0].description).toHaveLength(1200);
+    expect(result.places[0].tags).toHaveLength(20);
+    expect(result.places[0].confidence).toBe(1);
+    expect(result.places[0].recommendedBy).toHaveLength(160);
+    expect(result.imageContext?.textDensity).toBe('low');
+  });
+
+  it('keeps places when a paid response omits optional fields', async () => {
+    mockGenerateContent.mockResolvedValue(
+      createGeminiResponse([{ name: 'No Confidence', kind: 'cafe' }]),
+    );
+
+    const result = await service.extractFromImage(pngBuffer, 'test.png', 'user-a');
+    expect(result.places).toHaveLength(1);
+    expect(result.places[0].confidence).toBe(0.5);
   });
 
   it('extracts only explicit place names from saved text context', async () => {

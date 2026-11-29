@@ -1,12 +1,22 @@
 /** @jest-environment node */
 import { ALICE, FIXTURE, assertLocalDatabase, resetTenantFixture } from '../helpers/tenant-fixture'
 
+jest.mock('server-only', () => ({}))
+jest.mock('@/lib/redis-json-cache', () => ({
+  cacheKey: (namespace: string, input: string) => `${namespace}:${input}`,
+  getOrLoadCachedJson: async (_key: string, _ttl: number, load: () => Promise<unknown>) => load(),
+}))
+jest.mock('@/lib/spend-guard', () => ({
+  reserveSpend: jest.fn().mockResolvedValue(undefined),
+  SpendLimitError: class SpendLimitError extends Error {},
+}))
 jest.mock('@/lib/auth-helpers', () => ({
   requireAuthForApi: jest.fn(),
   isAuthError: (error: unknown) => error instanceof Error && error.message === 'Unauthorized',
 }))
 
 import { requireAuthForApi } from '@/lib/auth-helpers'
+import { reserveSpend } from '@/lib/spend-guard'
 
 type Exec = (query: { sql: string; args?: unknown[] }) => Promise<unknown>
 
@@ -77,7 +87,7 @@ describe('review place lookups on a real SQLite file', () => {
       unavailable: false,
       suggestion: { locality: 'Forks', admin: 'Washington', areaLabel: 'Olympic National Park' },
     })
-    const branches = await branchRoute.GET(request("http://localhost/api/review/places/x/branches?q=Gail's"), {
+    const branches = await branchRoute.GET(request("http://localhost/api/review/places/x/branches?q=Gail's&sessionToken=test-session"), {
       params: Promise.resolve({ placeId: FIXTURE.alicePlace }),
     })
     const branchBody = await branches.json() as { candidates: Array<{ googlePlaceId: string }> }
@@ -89,5 +99,30 @@ describe('review place lookups on a real SQLite file', () => {
     const pinBody = await pin.json() as { pin: { coords: { lat: number; lon: number } } }
     expect(pinBody.pin.coords).toEqual({ lat: 51.4496, lon: -0.0763 })
     expect(global.fetch).not.toHaveBeenCalled()
+  })
+
+  it('requires a session token and scopes live autocomplete spend to the caller', async () => {
+    process.env.GOOGLE_PLACES_API_KEY = 'live-key'
+    const { GET } = require('@/app/api/review/places/[placeId]/branches/route') as {
+      GET: (request: Request, ctx: { params: Promise<{ placeId: string }> }) => Promise<Response>
+    }
+
+    const missing = await GET(request('http://localhost/api/review/places/x/branches?q=cafe'), {
+      params: Promise.resolve({ placeId: FIXTURE.alicePlace }),
+    })
+    expect(missing.status).toBe(400)
+    expect(global.fetch).not.toHaveBeenCalled()
+    expect(reserveSpend).not.toHaveBeenCalled()
+
+    ;(global.fetch as jest.Mock).mockResolvedValue({
+      ok: true,
+      json: async () => ({ status: 'OK', predictions: [] }),
+    })
+    const allowed = await GET(request('http://localhost/api/review/places/x/branches?q=cafe&sessionToken=abc'), {
+      params: Promise.resolve({ placeId: FIXTURE.alicePlace }),
+    })
+    expect(allowed.status).toBe(200)
+    expect(reserveSpend).toHaveBeenCalledWith('places-autocomplete', ALICE.id)
+    expect(String((global.fetch as jest.Mock).mock.calls[0][0])).toContain('sessiontoken=abc')
   })
 })

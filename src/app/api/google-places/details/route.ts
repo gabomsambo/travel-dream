@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { parseAddressComponents } from '@/lib/address-parser';
 import { GOOGLE_PLACES_LANGUAGE } from '@/lib/city-names';
+import { cacheKey, getOrLoadCachedJson } from '@/lib/redis-json-cache';
+import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
 
 interface PlaceDetailsResponse {
   result: {
@@ -102,11 +104,11 @@ function transformGoogleHoursToAppFormat(
 
 export async function GET(request: NextRequest) {
   try {
-    await requireAuthForApi();
+    const user = await requireAuthForApi();
     const placeId = request.nextUrl.searchParams.get('placeId');
     const sessionToken = request.nextUrl.searchParams.get('sessionToken');
 
-    if (!placeId) {
+    if (!placeId || placeId.length > 200) {
       return NextResponse.json(
         { error: 'placeId is required' },
         { status: 400 }
@@ -131,61 +133,79 @@ export async function GET(request: NextRequest) {
       'opening_hours',
     ].join(',');
 
-    const params = new URLSearchParams({
-      place_id: placeId,
-      key: apiKey,
-      fields,
-      // English locality names on new saves. Weekday text is parsed against
-      // English day names below, so this stays `en` rather than the browser locale.
-      language: GOOGLE_PLACES_LANGUAGE,
-    });
+    const locationData = await getOrLoadCachedJson<LocationData>(
+      cacheKey('places-route-details', placeId),
+      60 * 60 * 24 * 7,
+      async () => {
+        const params = new URLSearchParams({
+          place_id: placeId,
+          key: apiKey,
+          fields,
+          // English locality names on new saves. Weekday text is parsed against
+          // English day names below, so this stays `en` rather than the browser locale.
+          language: GOOGLE_PLACES_LANGUAGE,
+        });
 
-    if (sessionToken) {
-      params.append('sessiontoken', sessionToken);
-    }
+        if (sessionToken) {
+          params.append('sessiontoken', sessionToken);
+        }
 
-    const response = await fetch(
-      `https://maps.googleapis.com/maps/api/place/details/json?${params}`
-    );
+        await reserveSpend('places-details', user.id);
+        const response = await fetch(
+          `https://maps.googleapis.com/maps/api/place/details/json?${params}`
+        );
 
-    if (!response.ok) {
-      throw new Error(`Google API error: ${response.status}`);
-    }
+        if (!response.ok) {
+          throw new Error(`Google API error: ${response.status}`);
+        }
 
-    const data: PlaceDetailsResponse = await response.json();
+        const data: PlaceDetailsResponse = await response.json();
 
-    if (data.status !== 'OK') {
-      console.error('Google Places Details API error:', data.status, data.error_message);
-      return NextResponse.json(
-        { error: data.error_message || 'Place Details API error' },
-        { status: 400 }
-      );
-    }
+        if (data.status !== 'OK') {
+          console.error('Google Places Details API error:', data.status, data.error_message);
+          const error = new Error(data.error_message || 'Place Details API error') as Error & { status: number };
+          error.status = 400;
+          throw error;
+        }
 
-    const { result } = data;
-    const parsed = parseAddressComponents(
-      result.address_components,
-      result.formatted_address
-    );
+        const { result } = data;
+        const parsed = parseAddressComponents(
+          result.address_components,
+          result.formatted_address
+        );
 
-    const locationData: LocationData = {
-      googlePlaceId: result.place_id,
-      name: result.name,
-      address: result.formatted_address,
-      city: parsed.city,
-      admin: parsed.admin,
-      country: parsed.country,
-      coords: {
-        lat: result.geometry.location.lat,
-        lon: result.geometry.location.lng,
+        const locationData: LocationData = {
+          googlePlaceId: result.place_id,
+          name: result.name,
+          address: result.formatted_address,
+          city: parsed.city,
+          admin: parsed.admin,
+          country: parsed.country,
+          coords: {
+            lat: result.geometry.location.lat,
+            lon: result.geometry.location.lng,
+          },
+          hours: transformGoogleHoursToAppFormat(result.opening_hours),
+        };
+
+        return locationData;
       },
-      hours: transformGoogleHoursToAppFormat(result.opening_hours),
-    };
+    );
 
     return NextResponse.json(locationData);
   } catch (error) {
     if (isAuthError(error)) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+    if (error instanceof SpendLimitError) {
+      return NextResponse.json({ error: error.message }, { status: error.code === 'limit' ? 429 : 503 });
+    }
+    const status = (error as { status?: number })?.status;
+    if (status === 400) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : 'Place Details API error' },
+        { status },
+      );
     }
     console.error('Error calling Google Places Details:', error);
     return NextResponse.json(

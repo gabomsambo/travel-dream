@@ -2,6 +2,7 @@ import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { ALLOWED_IMAGE_MIME_TYPES, isSafeBlobPathname } from '@/lib/image-upload';
+import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
 
 export const runtime = 'nodejs';
 
@@ -20,6 +21,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         if (!isSafeBlobPathname(pathname)) {
           throw new Error('Invalid upload path');
         }
+        // Reserve the full token size before Vercel can accept the upload; the
+        // browser's declared file size is not an authorization boundary.
+        await reserveSpend('blob-bytes', user.id, 10 * 1024 * 1024);
 
         return {
           allowedContentTypes: ALLOWED_IMAGE_MIME_TYPES,
@@ -45,6 +49,12 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   } catch (error) {
     if (isAuthError(error)) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+    if (error instanceof SpendLimitError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.code === 'limit' ? 429 : 503 },
+      );
     }
     console.error('[Blob Upload] Error:', error);
     return NextResponse.json(

@@ -40,9 +40,13 @@ Then edit `.env.local` with your actual credentials:
 - `OPENAI_API_KEY` - Your OpenAI API key
 - `ANTHROPIC_API_KEY` - Your Anthropic API key
 
-**Optional (Redis):**
-- Leave Redis variables commented to use the local Docker Redis instance
-- Or configure Upstash Redis for production-like rate limiting
+**Required for paid features (Redis):**
+- Set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` for rate limiting and
+  app-wide spend protection. Paid calls (Gemini extraction, Google Places lookups,
+  photo resolution and Vercel Blob uploads) fail closed while Redis is unavailable.
+- The `redis` service in docker-compose is not a substitute: the app talks only to
+  Upstash over its REST API.
+- Daily ceilings are configurable; see `.env.example`.
 
 ### 2. Start the Application
 
@@ -188,12 +192,12 @@ npm run docker:dev
 
 ### Redis Connection Issues
 
-Using local Docker Redis (recommended for development):
-- Redis should start automatically with docker-compose
-- No configuration needed - rate limiting will be disabled if Redis isn't available
-
-Using Upstash Redis:
+Using Upstash Redis (required for paid features):
 - Set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in `.env.local`
+- Rate limiting, app-wide spend protection and the shared caches use it; paid
+  extraction, Places lookups, photo resolution and Blob uploads fail closed
+  without it
+- The local `redis` service that docker-compose starts is not used by the app
 
 ## Development Workflow
 
@@ -256,7 +260,7 @@ container needs `BLOB_READ_WRITE_TOKEN` in `.env.local`. Do not mount or
 write under `public/uploads`.
 
 ### redis_data
-Redis cache and rate limiting data
+Local Docker Redis data (the app itself uses Upstash, not this service)
 
 ### sqlite_data
 Local SQLite database (if not using Turso)

@@ -23,7 +23,8 @@ export async function GET(
     if (!PLACE_ID.test(googlePlaceId)) {
       return NextResponse.json({ status: 'error', message: 'googlePlaceId is required' }, { status: 400 })
     }
-    const looked = await lookupPin(googlePlaceId)
+    const sessionToken = request.nextUrl.searchParams.get('sessionToken')
+    const looked = await lookupPin(googlePlaceId, user.id, sessionToken)
     return NextResponse.json({ pin: looked.value, unavailable: looked.unavailable })
   } catch (error) {
     if (isAuthError(error)) {

@@ -21,6 +21,22 @@ jest.mock('@/lib/db-mutations', () => ({
 jest.mock('@/lib/db-queries', () => ({
   getQueueDepth: jest.fn(),
 }));
+jest.mock('@/lib/spend-guard', () => ({
+  reserveSpend: jest.fn().mockResolvedValue(undefined),
+  SpendLimitError: class SpendLimitError extends Error {
+    constructor(
+      readonly code: 'limit' | 'unavailable',
+      provider: string,
+    ) {
+      super(
+        code === 'limit'
+          ? `Daily spend limit reached for ${provider}`
+          : 'Spend protection is temporarily unavailable',
+      );
+      this.name = 'SpendLimitError';
+    }
+  },
+}));
 jest.mock('@/lib/mass-upload/gemini-extraction-service', () => ({
   getGeminiExtractionService: () => ({
     extractFromImage: mockExtractFromImage,
@@ -71,6 +87,7 @@ import {
   createPlacesFromPipeline,
 } from '@/lib/db-mutations';
 import { getQueueDepth } from '@/lib/db-queries';
+import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
 import { createMockSource, createMockExtractionResult, createMockPipelinePlace } from '../helpers/mass-upload-helpers';
 
 const mockGetPrivateBlob = getTikTokPrivateBlob as jest.Mock;
@@ -201,6 +218,41 @@ describe('processQueue', () => {
     expect(result.interrupted).toBe(1);
   });
 
+  it('defers a spend-guard refusal instead of a bad extraction, without touching the interruption budget', async () => {
+    queueOf(createMockSource({ processingInterruptions: 2 }));
+    mockExtractFromImage.mockRejectedValue(new SpendLimitError('limit', 'gemini-vision'));
+
+    const result = await processQueue({ workerId: 'w_spend_limited' });
+
+    expect(result.deferred).toBe(1);
+    expect(result.interrupted).toBe(0);
+    expect(mockDeferral).toHaveBeenCalledTimes(1);
+    expect(mockDeferral).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      expect.stringContaining('gemini-vision'),
+    );
+    expect(mockInterruption).not.toHaveBeenCalled();
+    expect(mockFailure).not.toHaveBeenCalled();
+  });
+
+  it('defers a Places enrichment spend refusal without touching the interruption budget', async () => {
+    queueOf(createMockSource({ processingInterruptions: 2 }));
+    mockEnrichPlaces.mockRejectedValue(new SpendLimitError('limit', 'places-details'));
+
+    const result = await processQueue({ workerId: 'w_spend_limited_places' });
+
+    expect(result.deferred).toBe(1);
+    expect(result.interrupted).toBe(0);
+    expect(mockDeferral).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.any(String),
+      expect.stringContaining('places-details'),
+    );
+    expect(mockInterruption).not.toHaveBeenCalled();
+    expect(mockFailure).not.toHaveBeenCalled();
+  });
+
   it('records a genuine failure when the screenshot itself cannot be processed', async () => {
     queueOf(createMockSource());
     (global.fetch as jest.Mock).mockResolvedValue({ ok: false, status: 404, headers: { get: () => null } });
@@ -227,13 +279,14 @@ describe('processQueue', () => {
     expect(mockExtractFromText).toHaveBeenCalledWith(
       'Social link and caption: Visit Manteigaria in Lisbon',
       'tiktok',
+      expect.any(String),
     );
     expect(mockExtractFromImage).not.toHaveBeenCalled();
     expect(global.fetch).not.toHaveBeenCalled();
     expect(mockCache).toHaveBeenCalledWith(source.id, expect.any(String), {
       extraction: expect.any(Object),
     });
-    expect(mockEnrichPlaces).toHaveBeenCalledWith(expect.any(Array), expect.any(AbortSignal));
+    expect(mockEnrichPlaces).toHaveBeenCalledWith(expect.any(Array), expect.any(String), expect.any(AbortSignal));
   });
 
   it('defers throttled TikTok links without consuming interruption budget', async () => {
@@ -344,7 +397,7 @@ describe('processQueue', () => {
 
     const result = await processQueue({ workerId: 'w_tiktok_blocked' });
 
-    expect(mockExtractFromText).toHaveBeenCalledWith(fallback, 'tiktok');
+    expect(mockExtractFromText).toHaveBeenCalledWith(fallback, 'tiktok', expect.any(String));
     expect(mockCache).toHaveBeenCalledWith(
       source.id,
       expect.any(String),
@@ -399,7 +452,7 @@ describe('processQueue', () => {
 
     const result = await processQueue({ workerId: `w_tiktok_${reason}` });
 
-    expect(mockExtractFromText).toHaveBeenCalledWith(fallback, 'tiktok');
+    expect(mockExtractFromText).toHaveBeenCalledWith(fallback, 'tiktok', expect.any(String));
     expect(mockCache).toHaveBeenCalledWith(
       source.id,
       expect.any(String),
@@ -459,7 +512,7 @@ describe('processQueue', () => {
 
       const result = await processQueue({ workerId: `w_tiktok_${reason}` });
 
-      expect(mockExtractFromText).toHaveBeenCalledWith(fallback, 'tiktok');
+      expect(mockExtractFromText).toHaveBeenCalledWith(fallback, 'tiktok', expect.any(String));
       expect(mockCache).toHaveBeenCalledWith(
         source.id,
         expect.any(String),
@@ -534,6 +587,7 @@ describe('processQueue', () => {
     expect(mockExtractFromText).toHaveBeenCalledWith(
       expect.stringContaining('Visit Manteigaria in Lisbon'),
       'tiktok',
+      expect.any(String),
     );
     expect(result.completed).toBe(1);
   });
@@ -629,6 +683,7 @@ describe('processQueue', () => {
     expect(mockExtractFromText).toHaveBeenCalledWith(
       expect.stringContaining('The custard tarts at Manteigaria in Lisbon #lisbon'),
       'tiktok',
+      expect.any(String),
     );
     const deferredCall = mockCache.mock.calls.find(
       (call) => call[2] && typeof call[2] === 'object' && 'deferredLinkRead' in call[2],
@@ -730,6 +785,7 @@ describe('processQueue', () => {
 
       await processQueue({ workerId: 'w_private_thumb' });
 
+      expect(reserveSpend).toHaveBeenCalledWith('blob-bytes', 'user_test-1', Buffer.byteLength('thumb'));
       expect(mockPutPrivateBlob).toHaveBeenCalledTimes(1);
       expect(mockPutPrivateBlob).toHaveBeenCalledWith(
         'thumbnails/user_test-1/src_test-1_thumb.jpg',
@@ -775,7 +831,7 @@ describe('processQueue', () => {
 
     // The provider's cached payload is not link details, so the item extracts
     // from the text that was saved with the link.
-    expect(mockExtractFromText).toHaveBeenCalledWith(fallback, 'tiktok');
+    expect(mockExtractFromText).toHaveBeenCalledWith(fallback, 'tiktok', expect.any(String));
     expect(JSON.stringify(mockCache.mock.calls)).not.toContain('cachedResponse');
   });
 

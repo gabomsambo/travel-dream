@@ -25,7 +25,8 @@ services:
       - travel-dreams-network
     restart: unless-stopped
 
-  # Local Redis for development (alternative to Upstash)
+  # Local Redis service; the app itself requires Upstash REST credentials for
+  # rate limiting and spend protection, so this is not a substitute for them.
   redis:
     image: redis:7-alpine
     ports:

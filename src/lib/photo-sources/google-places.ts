@@ -5,6 +5,10 @@ import type {
   PhotoSourceAdapter,
 } from './types';
 import { ConfigError, RateLimitError } from './types';
+import { cacheKey, getOrLoadCachedJson } from '@/lib/redis-json-cache';
+import { reserveSpend } from '@/lib/spend-guard';
+import { GOOGLE_PHOTO_NAME_RE } from '@/lib/google-photo-name';
+
 
 const PLACES_BASE = 'https://places.googleapis.com/v1/places/';
 const TEXT_SEARCH_URL = 'https://places.googleapis.com/v1/places:searchText';
@@ -105,9 +109,12 @@ function toPlaceWithPhotos(data: GooglePlaceDetailsResponse): GooglePlaceWithPho
 async function resolveThumb(
   photoName: string,
   apiKey: string,
+  userId: string,
   maxWidthPx: number = THUMB_WIDTH,
 ): Promise<string | null> {
+  if (!GOOGLE_PHOTO_NAME_RE.test(photoName)) return null;
   const url = `${MEDIA_BASE}${photoName}/media?maxWidthPx=${maxWidthPx}&skipHttpRedirect=true`;
+  await reserveSpend('places-photo', userId);
   try {
     const res = await fetch(url, {
       headers: { 'X-Goog-Api-Key': apiKey },
@@ -127,8 +134,9 @@ async function resolveThumb(
 export async function resolvePhotoPreviewUri(
   photoName: string,
   maxWidthPx: number = THUMB_WIDTH,
+  userId = 'system:photo-preview',
 ): Promise<string | null> {
-  return resolveThumb(photoName, requireApiKey(), maxWidthPx);
+  return resolveThumb(photoName, requireApiKey(), userId, maxWidthPx);
 }
 
 /**
@@ -136,17 +144,26 @@ export async function resolvePhotoPreviewUri(
  * Place Photos calls. Each photo is shaped exactly as `search` returns it, minus
  * the resolved thumbnail, so it can go straight to `attachPhotoFromSource`.
  */
-export async function fetchPlacePhotos(googlePlaceId: string): Promise<GooglePlaceWithPhotos> {
+export async function fetchPlacePhotos(googlePlaceId: string, userId = 'system:photo-backfill'): Promise<GooglePlaceWithPhotos> {
   const apiKey = requireApiKey();
-  const url = `${PLACES_BASE}${encodeURIComponent(googlePlaceId)}?languageCode=en`;
-  const res = await fetch(url, {
-    headers: {
-      'X-Goog-Api-Key': apiKey,
-      'X-Goog-FieldMask': FIELD_MASK_WITH_LOCATION,
-    },
+  return getOrLoadCachedJson(cacheKey('places-photo-lookup', googlePlaceId), 60 * 60 * 12, async () => {
+    const url = `${PLACES_BASE}${encodeURIComponent(googlePlaceId)}?languageCode=en`;
+    await reserveSpend('places-details', userId);
+    const res = await fetch(url, {
+      headers: {
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': FIELD_MASK_WITH_LOCATION,
+      },
+    });
+    if (!res.ok) await failFor(res);
+    const data = (await res.json()) as GooglePlaceDetailsResponse;
+    return {
+      ...toPlaceWithPhotos(data),
+      photos: (data.photos ?? [])
+        .filter((photo) => GOOGLE_PHOTO_NAME_RE.test(photo.name))
+        .map((photo) => toPhotoItem(photo)),
+    };
   });
-  if (!res.ok) await failFor(res);
-  return toPlaceWithPhotos((await res.json()) as GooglePlaceDetailsResponse);
 }
 
 /** Text Search (New) candidates for a free-text query, biased toward `near` when given. */
@@ -154,26 +171,36 @@ export async function searchPlacesWithPhotos(
   textQuery: string,
   near?: { lat: number; lon: number } | null,
   maxResults = 5,
+  userId = 'system:photo-backfill',
 ): Promise<GooglePlaceWithPhotos[]> {
   const apiKey = requireApiKey();
-  const body: Record<string, unknown> = { textQuery, pageSize: maxResults, languageCode: 'en' };
-  if (near) {
-    body.locationBias = {
-      circle: { center: { latitude: near.lat, longitude: near.lon }, radius: 50_000 },
-    };
-  }
-  const res = await fetch(TEXT_SEARCH_URL, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Goog-Api-Key': apiKey,
-      'X-Goog-FieldMask': TEXT_SEARCH_FIELD_MASK,
-    },
-    body: JSON.stringify(body),
+  const normalizedQuery = `${textQuery.trim().toLocaleLowerCase('en')}|${near ? `${near.lat.toFixed(3)},${near.lon.toFixed(3)}` : ''}|${maxResults}`;
+  return getOrLoadCachedJson(cacheKey('places-search-query', normalizedQuery), 60 * 60 * 12, async () => {
+    const body: Record<string, unknown> = { textQuery, pageSize: maxResults, languageCode: 'en' };
+    if (near) {
+      body.locationBias = {
+        circle: { center: { latitude: near.lat, longitude: near.lon }, radius: 50_000 },
+      };
+    }
+    await reserveSpend('places-search', userId);
+    const res = await fetch(TEXT_SEARCH_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': TEXT_SEARCH_FIELD_MASK,
+      },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) await failFor(res);
+    const data = (await res.json()) as { places?: GooglePlaceDetailsResponse[] };
+    return (data.places ?? []).map((place) => ({
+      ...toPlaceWithPhotos(place),
+      photos: (place.photos ?? [])
+        .filter((photo) => GOOGLE_PHOTO_NAME_RE.test(photo.name))
+        .map((photo) => toPhotoItem(photo)),
+    }));
   });
-  if (!res.ok) await failFor(res);
-  const data = (await res.json()) as { places?: GooglePlaceDetailsResponse[] };
-  return (data.places ?? []).map(toPlaceWithPhotos);
 }
 
 async function search(input: PhotoSearchInput): Promise<PhotoSearchResult> {
@@ -181,28 +208,40 @@ async function search(input: PhotoSearchInput): Promise<PhotoSearchResult> {
   if (!input.googlePlaceId) {
     throw new Error('googlePlaceId is required for google_places source');
   }
+  const googlePlaceId = input.googlePlaceId;
+  const userId = input.userId ?? 'system:photo-search';
+  return getOrLoadCachedJson(cacheKey('places-photo-search', googlePlaceId), 60 * 30, async () => {
+    const detailsUrl = `${PLACES_BASE}${encodeURIComponent(googlePlaceId)}`;
+    await reserveSpend('places-details', userId);
+    const res = await fetch(detailsUrl, {
+      headers: {
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': FIELD_MASK,
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`Google Places request failed: ${res.status} ${res.statusText}`);
+    }
 
-  const detailsUrl = `${PLACES_BASE}${encodeURIComponent(input.googlePlaceId)}`;
-  const res = await fetch(detailsUrl, {
-    headers: {
-      'X-Goog-Api-Key': apiKey,
-      'X-Goog-FieldMask': FIELD_MASK,
-    },
-  });
-  if (!res.ok) {
-    throw new Error(`Google Places request failed: ${res.status} ${res.statusText}`);
-  }
+    const data = (await res.json()) as GooglePlaceDetailsResponse;
+    const photos = (data.photos ?? []).filter((photo) => GOOGLE_PHOTO_NAME_RE.test(photo.name));
 
-  const data = (await res.json()) as GooglePlaceDetailsResponse;
-  const photos = data.photos ?? [];
+    const thumbs = await Promise.all(
+      photos.map((photo) => resolveThumb(photo.name, apiKey, userId)),
+    );
+    const items: PhotoSearchItem[] = [];
+    let complete = true;
+    photos.forEach((photo, i) => {
+      const thumb = thumbs[i];
+      if (thumb === null) {
+        complete = false;
+        return;
+      }
+      items.push(toPhotoItem(photo, thumb));
+    });
 
-  const thumbs = await Promise.all(
-    photos.map((photo) => resolveThumb(photo.name, apiKey)),
-  );
-
-  const items: PhotoSearchItem[] = photos.map((photo, i) => toPhotoItem(photo, thumbs[i]));
-
-  return { items, nextPage: null };
+    return { result: { items, nextPage: null }, complete };
+  }, ({ complete }) => complete).then(({ result }) => result);
 }
 
 const adapter: PhotoSourceAdapter = {

@@ -1,12 +1,17 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { PLACE_KINDS } from '@/types/database';
 import type { GeminiExtractedPlace, GeminiExtractionResult, ImageContext } from '@/types/extraction-pipeline';
+import { reserveSpend } from '@/lib/spend-guard';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const DEFAULT_MODEL = 'gemini-2.5-flash';
 const MAX_RETRIES = 3;
 const RETRYABLE_STATUSES = [429, 500, 503];
+const MAX_EXTRACTED_PLACES = 25;
+const MAX_LIST_ITEMS = 20;
+const MAX_LIST_ITEM_LENGTH = 120;
+const MAX_NAME_LENGTH = 200;
 
 // ─── Prompt (verbatim from scripts/test-extraction-pipeline.ts) ──────────────
 
@@ -135,7 +140,8 @@ export class GeminiExtractionService {
 
   async extractFromImage(
     imageBuffer: Buffer,
-    fileName: string = 'unknown'
+    fileName: string = 'unknown',
+    userId = 'system:gemini-extraction',
   ): Promise<GeminiExtractionResult> {
     const startTime = Date.now();
     const mimeType = this.detectMimeType(imageBuffer);
@@ -148,6 +154,7 @@ export class GeminiExtractionService {
     let lastError: Error | null = null;
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
       try {
+        await reserveSpend('gemini-vision', userId);
         const result = await this.model.generateContent({
           contents: [{ role: 'user', parts: [{ text: GEMINI_PROMPT }, imagePart] }],
           generationConfig: {
@@ -160,13 +167,10 @@ export class GeminiExtractionService {
         let rawText = result.response.text().trim();
         rawText = this.stripMarkdownFences(rawText);
 
-        const parsed = JSON.parse(rawText);
-        const places = this.normalizePlaces(Array.isArray(parsed.places) ? parsed.places : []);
-        const imageContext: ImageContext | null = parsed.imageContext || null;
-
+        const parsed = this.parseResponse(rawText);
         return {
-          places,
-          imageContext,
+          places: this.normalizePlaces(parsed.places),
+          imageContext: this.normalizeImageContext(parsed.imageContext),
           rawResponse: rawText,
           extractionTimeMs: Date.now() - startTime,
         };
@@ -189,7 +193,7 @@ export class GeminiExtractionService {
   }
 
   /** Extract places from supplied text without opening the social landing page. */
-  async extractFromText(text: string, platform = 'social link'): Promise<GeminiExtractionResult> {
+  async extractFromText(text: string, platform = 'social link', userId = 'system:gemini-extraction'): Promise<GeminiExtractionResult> {
     const startTime = Date.now();
     const prompt = `You are extracting travel places from text the user saved from a ${platform}.\n\n` +
       'Identify only specific places that are explicitly named in the text. The URL, creator handle, and platform by themselves are not place evidence. ' +
@@ -201,6 +205,7 @@ export class GeminiExtractionService {
     let lastError: Error | null = null;
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
       try {
+        await reserveSpend('gemini-text', userId);
         const result = await this.model.generateContent({
           contents: [{ role: 'user', parts: [{ text: prompt }] }],
           generationConfig: {
@@ -210,10 +215,10 @@ export class GeminiExtractionService {
           },
         });
         const rawText = this.stripMarkdownFences(result.response.text().trim());
-        const parsed = JSON.parse(rawText);
+        const parsed = this.parseResponse(rawText);
         return {
-          places: this.normalizePlaces(Array.isArray(parsed.places) ? parsed.places : []),
-          imageContext: parsed.imageContext || null,
+          places: this.normalizePlaces(parsed.places),
+          imageContext: this.normalizeImageContext(parsed.imageContext),
           rawResponse: rawText,
           extractionTimeMs: Date.now() - startTime,
         };
@@ -243,26 +248,79 @@ export class GeminiExtractionService {
     return text.replace(/^```(?:json)?\s*\n?/i, '').replace(/\n?```\s*$/i, '').trim();
   }
 
-  private normalizePlaces(raw: GeminiExtractedPlace[]): GeminiExtractedPlace[] {
+  private parseResponse(rawText: string): { places: unknown[]; imageContext: unknown } {
+    const parsed: unknown = JSON.parse(rawText);
+    const record = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {};
+    return {
+      places: Array.isArray(record.places) ? record.places : [],
+      imageContext: record.imageContext ?? null,
+    };
+  }
+
+  private boundedText(value: unknown, max: number): string | null {
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    return trimmed.length > 0 ? trimmed.slice(0, max) : null;
+  }
+
+  private boundedList(value: unknown): string[] | null {
+    if (!Array.isArray(value)) return null;
+    const items = value
+      .filter((item): item is string => typeof item === 'string')
+      .map((item) => item.trim().slice(0, MAX_LIST_ITEM_LENGTH))
+      .filter((item) => item.length > 0)
+      .slice(0, MAX_LIST_ITEMS);
+    return items.length > 0 ? items : null;
+  }
+
+  /**
+   * Coerce and bound a paid response instead of rejecting it. One over-long or
+   * off-taxonomy field must not discard the good places alongside it.
+   */
+  private normalizePlaces(raw: unknown[]): GeminiExtractedPlace[] {
     const kindSet = new Set<string>(PLACE_KINDS);
-    return raw.map(p => ({
-      name: typeof p.name === 'string' ? p.name.trim() : '',
-      kind: (kindSet.has(p.kind) ? p.kind : 'landmark') as typeof p.kind,
-      city: typeof p.city === 'string' ? p.city.trim() : null,
-      country: typeof p.country === 'string' ? p.country.trim() : null,
-      admin: typeof p.admin === 'string' ? p.admin.trim() : null,
-      description: typeof p.description === 'string' ? p.description.trim() : null,
-      tags: Array.isArray(p.tags) ? p.tags : null,
-      vibes: Array.isArray(p.vibes) ? p.vibes : null,
-      confidence: Math.max(0, Math.min(1, typeof p.confidence === 'number' ? p.confidence : 0.5)),
-      price_level: typeof p.price_level === 'string' ? p.price_level : null,
-      best_time: typeof p.best_time === 'string' ? p.best_time.trim() : null,
-      activities: Array.isArray(p.activities) ? p.activities : null,
-      cuisine: Array.isArray(p.cuisine) ? p.cuisine : null,
-      amenities: Array.isArray(p.amenities) ? p.amenities : null,
-      practicalInfo: typeof p.practicalInfo === 'string' ? p.practicalInfo.trim() : null,
-      recommendedBy: typeof p.recommendedBy === 'string' ? p.recommendedBy.trim() : null,
-    }));
+    const places: GeminiExtractedPlace[] = [];
+    for (const entry of raw.slice(0, MAX_EXTRACTED_PLACES)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const p = entry as Record<string, unknown>;
+      const name = this.boundedText(p.name, MAX_NAME_LENGTH);
+      if (!name) continue;
+      places.push({
+        name,
+        kind: (typeof p.kind === 'string' && kindSet.has(p.kind) ? p.kind : 'landmark') as GeminiExtractedPlace['kind'],
+        city: this.boundedText(p.city, 120),
+        country: this.boundedText(p.country, 120),
+        admin: this.boundedText(p.admin, 120),
+        description: this.boundedText(p.description, 1200),
+        tags: this.boundedList(p.tags),
+        vibes: this.boundedList(p.vibes),
+        confidence: typeof p.confidence === 'number' && Number.isFinite(p.confidence)
+          ? Math.max(0, Math.min(1, p.confidence))
+          : 0.5,
+        price_level: this.boundedText(p.price_level, 12),
+        best_time: this.boundedText(p.best_time, 120),
+        activities: this.boundedList(p.activities),
+        cuisine: this.boundedList(p.cuisine),
+        amenities: this.boundedList(p.amenities),
+        practicalInfo: this.boundedText(p.practicalInfo, 500),
+        recommendedBy: this.boundedText(p.recommendedBy, 160),
+      });
+    }
+    return places;
+  }
+
+  private normalizeImageContext(raw: unknown): ImageContext | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const p = raw as Record<string, unknown>;
+    const density = p.textDensity;
+    return {
+      platform: this.boundedText(p.platform, 80) ?? '',
+      contentType: this.boundedText(p.contentType, 80) ?? '',
+      language: this.boundedText(p.language, 20) ?? '',
+      hasMap: p.hasMap === true,
+      hasPhoto: p.hasPhoto === true,
+      textDensity: density === 'medium' || density === 'high' ? density : 'low',
+    };
   }
 
   private sleep(ms: number): Promise<void> {

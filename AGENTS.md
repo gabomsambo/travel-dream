@@ -362,9 +362,10 @@ endpoints authenticated with `CRON_SECRET` must be added to `isCronSecretPath()`
 predicate is also the Origin-check exemption, so a cron/worker POST is not rejected for carrying a
 platform Origin.
 
-Gemini extraction is cached onto `sources.meta.massUpload` as soon as it is paid for, so a retry
-never re-charges the API (vision or text). Anything that adds an upstream call to this pipeline
-should do the same.
+Gemini extraction is cached onto `sources.meta.massUpload` as soon as it is paid for, so a plain
+retry never re-charges the API (vision or text). A new caption on a link source with no linked
+place deliberately clears that cache and re-reads the text. Anything that adds an upstream call to
+this pipeline should cache it the same way.
 
 Load/kill testing runs against a throwaway Docker libSQL DB and a local blob server — never against
 Turso or the production Blob store. See `scripts/mass-upload-loadtest/README.md`.

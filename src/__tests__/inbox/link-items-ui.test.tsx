@@ -51,6 +51,40 @@ it('offers the photo import for a post the reader detected as a carousel', () =>
   expect(screen.getByRole('button', { name: 'Import photos to find places' })).toBeInTheDocument();
 });
 
+it('waits for the post read before offering the photo import', () => {
+  const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
+  const reading: InboxLinkItem = {
+    ...noContextLink,
+    id: 'src_link_reading',
+    kind: 'tiktok-video',
+    contentKind: 'photo',
+    resolutionStatus: 'not-needed',
+    processingStatus: 'queued',
+  };
+  render(<InboxScreen model={model} linkItems={[reading]} />);
+
+  expect(screen.queryByRole('button', { name: 'Import photos to find places' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Still reading this post…' })).toBeDisabled();
+});
+
+it('keeps showing an existing import while the post is re-read', () => {
+  const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
+  const running: InboxLinkItem = {
+    ...noContextLink,
+    id: 'src_link_running_again',
+    kind: 'tiktok-video',
+    contentKind: 'photo',
+    resolutionStatus: 'not-needed',
+    processingStatus: 'queued',
+    photoImportStatus: 'importing',
+    photoImportRequestedAt: new Date().toISOString(),
+  };
+  render(<InboxScreen model={model} linkItems={[running]} />);
+
+  expect(screen.getByRole('button', { name: 'Importing photos…' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Still reading this post…' })).not.toBeInTheDocument();
+});
+
 it('shows existing Library places linked from a saved social link', () => {
   const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
   const linked: InboxLinkItem = {

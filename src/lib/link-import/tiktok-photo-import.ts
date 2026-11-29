@@ -10,3 +10,14 @@ export function isTikTokPhotoImportStale(requestedAt: string | null | undefined,
   const startedAt = requestedAt ? Date.parse(requestedAt) : 0;
   return !Number.isFinite(startedAt) || now - startedAt >= TIKTOK_PHOTO_IMPORT_STALE_MS;
 }
+
+const LINK_STILL_PROCESSING = new Set(['queued', 'uploaded', 'extracting', 'enriching']);
+
+/**
+ * A saved link the queue has not finished reading yet. Its places are not
+ * committed until the read completes, so importing photos then would store an
+ * empty place set and each slide would look for its own place again.
+ */
+export function isLinkStillProcessing(processingStatus: string | null | undefined): boolean {
+  return Boolean(processingStatus && LINK_STILL_PROCESSING.has(processingStatus));
+}

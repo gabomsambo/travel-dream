@@ -27,7 +27,8 @@ export default async function InboxPage({ searchParams }: InboxPageProps) {
   ])
   const addedAnotherWay = await getInboxPlacesAddedAnotherWay(
     session.user.id,
-    coveredUploadPlaceIds(summary.uploads)
+    coveredUploadPlaceIds(summary.uploads),
+    linkItems.map((item) => item.id)
   )
   return (
     <div className={`${editorialFont.variable} -m-3 min-h-full sm:-m-6`}>

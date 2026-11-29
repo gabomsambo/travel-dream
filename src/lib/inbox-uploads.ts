@@ -438,9 +438,11 @@ checkCount: buckets.toReview.filter((place) => needsCheck(placesById.get(place.i
  */
 export async function getInboxPlacesAddedAnotherWay(
   userId: string,
-  coveredPlaceIds: string[]
+  coveredPlaceIds: string[],
+  renderedLinkSourceIds: string[]
 ): Promise<InboxPlaceAddedAnotherWay[]> {
   const covered = new Set(coveredPlaceIds);
+  const renderedLinks = new Set(renderedLinkSourceIds);
   const tdb = forUser(userId);
   const rows = await tdb.selectFields(
     places,
@@ -476,9 +478,10 @@ export async function getInboxPlacesAddedAnotherWay(
   return uncovered
     .flatMap((row) => {
       const placeSources = sourcesByPlace.get(row.id) ?? [];
-      // Social links have their own saved-link card; repeating their places in
-      // the generic section made the same TikTok discoveries appear twice.
-      if (placeSources.some((source) => source.type === 'url')) return [];
+      // A social link with its own saved-link card already shows these places;
+      // repeating them in the generic section doubled the same discoveries. A
+      // link beyond the Inbox's capped list has no card, so its places stay.
+      if (placeSources.some((source) => source.type === 'url' && renderedLinks.has(source.id))) return [];
       const source = rankingSource(placeSources);
       return {
         id: row.id,

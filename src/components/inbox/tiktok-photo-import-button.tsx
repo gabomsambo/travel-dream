@@ -28,11 +28,21 @@ export function TikTokPhotoImportButton({
   const [error, setError] = useState<string | null>(null)
   const [imported, setImported] = useState<number | null>(status === 'imported' ? count : null)
 
+  // An import that never recorded an outcome would otherwise disable this
+  // button for good; past the route's own staleness window it can be retried.
+  const importing = pending || (status === 'importing' && !isTikTokPhotoImportStale(requestedAt, Date.now()))
+  // The route records `imported` on the saved link, so a card mounted while the
+  // import was already running learns the outcome from its props, not from a
+  // local state that only the click that started it would have set.
+  const importedCount = imported ?? (status === 'imported' ? count : null)
+  const settled = readCompleted + readFailed
+  const readingPhotos = readTotal > 0 && settled < readTotal
+
   useEffect(() => {
-    if (imported === null || readTotal === 0 || readCompleted + readFailed >= readTotal) return
+    if (!importing && !(importedCount !== null && readingPhotos)) return
     const timer = window.setInterval(() => router.refresh(), 4_000)
     return () => window.clearInterval(timer)
-  }, [imported, readCompleted, readFailed, readTotal, router])
+  }, [importing, importedCount, readingPhotos, router])
 
   async function importPhotos() {
     setPending(true)
@@ -52,19 +62,14 @@ export function TikTokPhotoImportButton({
     }
   }
 
-  // An import that never recorded an outcome would otherwise disable this
-  // button for good; past the route's own staleness window it can be retried.
-  const importing = pending || (status === 'importing' && !isTikTokPhotoImportStale(requestedAt, Date.now()))
-
-  if (imported !== null) {
+  if (importedCount !== null) {
     if (removed) return <p className="mt-3 text-sm text-muted-foreground">Imported photos removed from your Inbox. Places keep any photos already added to them.</p>
     const total = readTotal || count
-    const settled = readCompleted + readFailed
     const reading = total > 0 && settled < total
     const progress = reading ? Math.min(settled + 1, total) : total
     return (
       <div className="mt-3 space-y-1 text-sm text-muted-foreground">
-        <p>{`${imported} ${imported === 1 ? 'photo' : 'photos'} imported and queued to read.`}</p>
+        <p>{`${importedCount} ${importedCount === 1 ? 'photo' : 'photos'} imported and queued to read.`}</p>
         {reading
           ? <p role="status">Reading photo {progress} of {total}…</p>
           : readFailed > 0

@@ -24,6 +24,7 @@ import type {
 } from '@/lib/inbox-page-model'
 import type { InboxLinkItem } from '@/lib/inbox-link-items'
 import { TikTokPhotoImportButton } from '@/components/inbox/tiktok-photo-import-button'
+import { isLinkStillProcessing } from '@/lib/link-import/tiktok-photo-import'
 import { InboxLinkControls } from '@/components/inbox/inbox-link-controls'
 import { InstallShareHint } from '@/components/inbox/install-share-hint'
 import { inboxLinkAnchorId, type ShareNotice } from '@/lib/link-import/shared-url'
@@ -309,7 +310,7 @@ function LinkItemsSection({ items, highlightId }: { items: InboxLinkItem[]; high
       <div className="space-y-3">
         {items.map((item) => {
           const reviewPlaces = item.places.filter((place) => place.status === 'inbox')
-          const processing = ['queued', 'uploaded', 'extracting', 'enriching'].includes(item.processingStatus)
+          const processing = isLinkStillProcessing(item.processingStatus)
           const statusLine = reviewPlaces.length > 0
             ? `From ${item.platform === 'tiktok' ? 'TikTok' : 'Instagram'} link · ${reviewPlaces.length} ${reviewPlaces.length === 1 ? 'place' : 'places'} ready to review.`
             : processing
@@ -363,16 +364,28 @@ function LinkItemsSection({ items, highlightId }: { items: InboxLinkItem[]; high
                 <p className="mt-1 text-sm text-muted-foreground">{item.platform === 'tiktok' ? 'We read TikTok captions automatically. Add photos from your gallery if they show more places.' : 'Add a caption or photos from your gallery to help find places.'}</p>
               )}
               {item.contentKind === 'photo' && (
-                <TikTokPhotoImportButton
-                  sourceId={item.id}
-                  status={item.photoImportStatus ?? null}
-                  requestedAt={item.photoImportRequestedAt ?? null}
-                  count={item.photoImportCount}
-                  readCompleted={item.photoReadCompleted}
-                  readFailed={item.photoReadFailed}
-                  readTotal={item.photoReadTotal}
-                  removed={item.photoImportRemoved}
-                />
+                !item.photoImportStatus && processing ? (
+                  <div className="mt-3">
+                    <button
+                      type="button"
+                      disabled
+                      className="inline-flex min-h-10 items-center rounded-lg border border-border px-3 text-sm font-semibold text-primary disabled:cursor-wait disabled:opacity-60"
+                    >
+                      Still reading this post…
+                    </button>
+                  </div>
+                ) : (
+                  <TikTokPhotoImportButton
+                    sourceId={item.id}
+                    status={item.photoImportStatus ?? null}
+                    requestedAt={item.photoImportRequestedAt ?? null}
+                    count={item.photoImportCount}
+                    readCompleted={item.photoReadCompleted}
+                    readFailed={item.photoReadFailed}
+                    readTotal={item.photoReadTotal}
+                    removed={item.photoImportRemoved}
+                  />
+                )
               )}
               {item.resolutionStatus === 'unresolved' && (
                 <p className="mt-1 text-xs text-muted-foreground">This short link could not be expanded, but it is saved.</p>

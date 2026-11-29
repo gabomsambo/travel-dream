@@ -12,7 +12,7 @@ import { isLinkDetails, isLinkProviderResult } from '@/lib/link-import/details';
 import { tiktokReaderMessage } from '@/lib/inbox-link-items';
 import { tiktokPageProvider, isTikTokImageCdnUrl } from '@/lib/link-import/providers/tiktok-page';
 import { TIKTOK_REQUEST_TIMEOUT_MS, TIKTOK_USER_AGENT } from '@/lib/link-import/tiktok-http';
-import { isTikTokPhotoImportStale } from '@/lib/link-import/tiktok-photo-import';
+import { isLinkStillProcessing, isTikTokPhotoImportStale } from '@/lib/link-import/tiktok-photo-import';
 import { dispatchProcessors } from '@/lib/mass-upload/dispatch';
 import { extensionForMimeType } from '@/lib/image-upload';
 import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
@@ -60,7 +60,7 @@ interface ImportedImage {
 
 type Claim =
   | { status: 'claimed'; source: typeof sourcesCurrentSchema.$inferSelect }
-  | { status: 'missing' | 'not-photo' | 'busy' }
+  | { status: 'missing' | 'not-photo' | 'busy' | 'reading' }
   | { status: 'imported'; sourceIds: string[]; count: number };
 
 /** Both post forms can carry a carousel: TikTok serves photo posts under /video/. */
@@ -192,6 +192,12 @@ async function claimImport(userId: string, sourceId: string): Promise<Claim> {
     if (prior?.status === 'imported') {
       return { status: 'imported', sourceIds: prior.sourceIds ?? [], count: prior.count ?? 0 };
     }
+    // The post's own places are committed only when its read completes. Import
+    // before that stores an empty known-place set, and the slides mint places
+    // of their own instead of attaching to the post's.
+    if (isLinkStillProcessing(source.processingStatus)) {
+      return { status: 'reading' };
+    }
     if (prior?.status === 'importing' && !isTikTokPhotoImportStale(prior.requestedAt, Date.now())) {
       return { status: 'busy' };
     }
@@ -237,6 +243,9 @@ export async function POST(
     if (claim.status === 'missing') return NextResponse.json({ error: 'Not found' }, { status: 404 });
     if (claim.status === 'not-photo') return NextResponse.json({ error: NO_CAROUSEL_MESSAGE }, { status: 400 });
     if (claim.status === 'busy') return NextResponse.json({ error: 'Photo import is already running.' }, { status: 409 });
+    if (claim.status === 'reading') {
+      return NextResponse.json({ error: 'Still reading this post. Try importing photos again in a moment.' }, { status: 409 });
+    }
     if (claim.status === 'imported') {
       return NextResponse.json({ imported: claim.count, sourceIds: claim.sourceIds, alreadyImported: true });
     }

@@ -142,6 +142,7 @@ async function insertLinkSource(
   postId: string,
   kind: 'tiktok-photo' | 'tiktok-video' = 'tiktok-photo',
   details?: Record<string, unknown>,
+  processingStatus = 'completed',
 ) {
   const { client } = require('@/db') as { client: { execute: (q: { sql: string; args: unknown[] }) => Promise<unknown> } };
   const now = new Date().toISOString();
@@ -151,7 +152,7 @@ async function insertLinkSource(
   await client.execute({
     sql: `INSERT INTO sources (id,user_id,type,uri,ocr_text,processing_status,meta,created_at,updated_at)
           VALUES (?,?,?,?,?,?,?,?,?)`,
-    args: [id, userId, 'url', canonical, '', 'queued', JSON.stringify({
+    args: [id, userId, 'url', canonical, '', processingStatus, JSON.stringify({
       url: canonicalUrl,
       platform: 'tiktok',
       link: {
@@ -237,6 +238,21 @@ describe('TikTok private photo routes', () => {
     expect(response.status).toBe(404);
     expect(tiktokPageProvider.getDetails).not.toHaveBeenCalled();
     expect(put).not.toHaveBeenCalled();
+  });
+
+  it('refuses to import photos while the post itself is still being read', async () => {
+    await insertLinkSource('src_alice_link', ALICE.id, ALICE_TIKTOK_LINK, 'alicecreator', '7694185850497666335', 'tiktok-photo', undefined, 'queued');
+
+    const response = await importPhotos(new NextRequest('https://tabidreams.com/api/inbox/links/src_alice_link/import-photos', { method: 'POST' }) as never, {
+      params: Promise.resolve({ sourceId: 'src_alice_link' }),
+    });
+    expect(response.status).toBe(409);
+    expect(tiktokPageProvider.getDetails).not.toHaveBeenCalled();
+    expect(put).not.toHaveBeenCalled();
+
+    const { client } = require('@/db') as { client: { execute: (q: { sql: string; args: unknown[] }) => Promise<{ rows: Array<Record<string, unknown>> }> } };
+    const saved = await client.execute({ sql: 'SELECT meta FROM sources WHERE id = ?', args: ['src_alice_link'] });
+    expect(String(saved.rows[0]?.meta)).not.toContain('tiktokPhotoImport');
   });
 
   it('copies carousel photos to private storage and queues only caller-owned screenshots', async () => {

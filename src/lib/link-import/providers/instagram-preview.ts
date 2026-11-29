@@ -109,10 +109,37 @@ function allowedInstagramPageUrl(rawUrl: string): URL | null {
   }
 }
 
+function postPath(kind: CanonicalSocialLink['kind']): string | null {
+  if (kind === 'instagram-video') return 'tv';
+  if (kind === 'instagram-reel') return 'reel';
+  if (kind === 'instagram-post') return 'p';
+  return null;
+}
+
 function postFetchUrl(link: CanonicalSocialLink): string | null {
-  if (!link.postId || !/^[A-Za-z0-9_-]{5,32}$/.test(link.postId)) return null;
-  const path = link.kind === 'instagram-video' ? 'tv' : link.kind === 'instagram-reel' ? 'reel' : 'p';
+  const path = postPath(link.kind);
+  if (!path || !link.postId || !/^[A-Za-z0-9_-]{5,32}$/.test(link.postId)) return null;
   return `https://www.instagram.com/${path}/${encodeURIComponent(link.postId)}/`;
+}
+
+function shortcodeLink(
+  original: CanonicalSocialLink,
+  kind: CanonicalSocialLink['kind'],
+  postId: string,
+): CanonicalSocialLink | null {
+  const path = postPath(kind);
+  if (!path || !/^[A-Za-z0-9_-]{5,32}$/.test(postId)) return null;
+  const parsed = parseSocialLink(`https://www.instagram.com/${path}/${encodeURIComponent(postId)}/`);
+  if (!parsed.supported || parsed.link.platform !== 'instagram') return null;
+  return { ...parsed.link, originalUrl: original.originalUrl };
+}
+
+function shareTokenFrom(link: CanonicalSocialLink): string | undefined {
+  const url = allowedInstagramPageUrl(link.canonicalUrl);
+  if (!url) return undefined;
+  const segments = url.pathname.split('/').filter(Boolean);
+  if (segments[0]?.toLowerCase() !== 'share' || segments.length < 2) return undefined;
+  return segments[segments.length - 1];
 }
 
 async function readBoundedBody(response: Response): Promise<string | 'too-large'> {
@@ -167,6 +194,7 @@ async function requestInstagramHtml(
     fetcher: Fetcher;
     sleep: (ms: number) => Promise<void>;
     waitForSlot: boolean;
+    heldSlot?: string;
     remainingMs: () => number;
     beforeSlotReserved: () => Promise<AllowanceCheck>;
     afterSlotReserved: () => Promise<AllowanceCheck>;
@@ -179,23 +207,27 @@ async function requestInstagramHtml(
     if (options.remainingMs() <= 0) return { kind: 'deadline' };
     const before = allowanceDenial(await options.beforeSlotReserved());
     if (before) return before;
-    const slot = await reserveRequestSlot(guardrails, options.waitForSlot || hop > 0, options.sleep, options.remainingMs);
+    const slot = options.heldSlot ??
+      await reserveRequestSlot(guardrails, options.waitForSlot || hop > 0, options.sleep, options.remainingMs);
     if (!slot) return { kind: 'throttled' };
+    const releaseSlot = async () => {
+      if (!options.heldSlot) await guardrails.releaseRequestSlot(slot);
+    };
     const timeLeft = options.remainingMs();
     if (timeLeft <= 0) {
-      await guardrails.releaseRequestSlot(slot);
+      await releaseSlot();
       return { kind: 'deadline' };
     }
     let allowed: AllowanceCheck;
     try {
       allowed = await options.afterSlotReserved();
     } catch (error) {
-      await guardrails.releaseRequestSlot(slot);
+      await releaseSlot();
       throw error;
     }
     const after = allowanceDenial(allowed);
     if (after) {
-      await guardrails.releaseRequestSlot(slot);
+      await releaseSlot();
       return after;
     }
 
@@ -387,6 +419,18 @@ async function recordLoginWall(
   if (walledPosts >= INSTAGRAM_PREVIEW_LOGIN_WALL_LIMIT) await guardrails.openBreaker();
 }
 
+async function recordShareLoginWall(
+  guardrails: InstagramPreviewGuardrails,
+  shareToken: string,
+): Promise<void> {
+  const existing = await guardrails.getShareCache(shareToken);
+  if (!existing?.kind) {
+    await guardrails.setShareCache(shareToken, { reason: 'blocked' }, INSTAGRAM_PREVIEW_CACHE_TTLS.transient);
+  }
+  const walledShares = await guardrails.recordLoginWall(shareToken);
+  if (walledShares >= INSTAGRAM_PREVIEW_LOGIN_WALL_LIMIT) await guardrails.openBreaker();
+}
+
 export function createInstagramPreviewProvider(deps: ProviderDeps = {}): LinkDetailsProvider {
   const enabled = deps.enabled ?? defaultEnabled;
   const getGuardrails = deps.getGuardrails ?? getInstagramPreviewGuardrails;
@@ -434,6 +478,7 @@ export function createInstagramPreviewProvider(deps: ProviderDeps = {}): LinkDet
           fetcher,
           sleep,
           waitForSlot: attempt > 0 || context.waitForSlot === true,
+          heldSlot: context.heldSlot,
           remainingMs,
           beforeSlotReserved: async () => chargedDaily || hasDailyAllowance(userId),
           afterSlotReserved: async () => {
@@ -512,25 +557,41 @@ export function createInstagramPreviewProvider(deps: ProviderDeps = {}): LinkDet
 export interface InstagramShareResolution {
   link: CanonicalSocialLink;
   resolution: LinkResolution;
+  /** App-wide request slot leased across resolution and the following preview read. */
+  heldSlot?: string;
+  releaseSlot?: () => Promise<void>;
 }
 
-type ShareResolverDeps = Pick<ProviderDeps, 'enabled' | 'getGuardrails' | 'fetcher' | 'sleep' | 'now'>;
+export interface InstagramShareResolutionContext {
+  userId?: string;
+}
+
+type ShareResolverDeps = Pick<
+  ProviderDeps,
+  'enabled' | 'getGuardrails' | 'hasDailyAllowance' | 'chargeDailyRequest' | 'fetcher' | 'sleep' | 'now'
+>;
 
 /**
  * Turns an Instagram `/share/…` link into the post it points at by following
  * same-host redirects until one names a post route, so `postId` is the real
- * shortcode rather than the share token. Bodies are never read. It is one more
- * Instagram request, so it sits behind the reader's switch, breaker and
- * app-wide slot; an unresolved link keeps the paste-the-caption fallback.
+ * shortcode rather than the share token. Bodies are never read. It shares the
+ * reader's switch, breaker, daily allowance, cache and app-wide slot (one slot
+ * across resolution and the following read); an unresolved link keeps the
+ * paste-the-caption fallback.
  */
 export function createInstagramShareResolver(deps: ShareResolverDeps = {}) {
   const enabled = deps.enabled ?? defaultEnabled;
   const getGuardrails = deps.getGuardrails ?? getInstagramPreviewGuardrails;
+  const hasDailyAllowance = deps.hasDailyAllowance ?? defaultHasDailyAllowance;
+  const chargeDailyRequest = deps.chargeDailyRequest ?? defaultChargeDailyRequest;
   const fetcher = deps.fetcher ?? fetch;
   const sleep = deps.sleep ?? defaultSleep;
   const now = deps.now ?? Date.now;
 
-  return async function resolveInstagramShareLink(link: CanonicalSocialLink): Promise<InstagramShareResolution> {
+  return async function resolveInstagramShareLink(
+    link: CanonicalSocialLink,
+    context: InstagramShareResolutionContext = {},
+  ): Promise<InstagramShareResolution> {
     if (!link.needsResolution || link.platform !== 'instagram' || link.kind !== 'instagram-share') {
       return { link, resolution: { status: 'not-needed' } };
     }
@@ -540,22 +601,47 @@ export function createInstagramShareResolver(deps: ShareResolverDeps = {}) {
     if (!enabled()) return unresolved('disabled');
     const guardrails = getGuardrails();
     if (!guardrails) return unresolved('fetch-failed');
+    const shareToken = shareTokenFrom(link);
 
     try {
+      if (shareToken) {
+        const cached = await guardrails.getShareCache(shareToken);
+        if (cached?.kind && cached.postId) {
+          const cachedLink = shortcodeLink(link, cached.kind, cached.postId);
+          if (cachedLink) return { link: cachedLink, resolution: { status: 'resolved' } };
+        } else if (cached?.reason) {
+          return unresolved('fetch-failed');
+        }
+      }
       if (await guardrails.isBreakerOpen()) return unresolved('fetch-failed');
       let current = allowedInstagramPageUrl(link.canonicalUrl);
       if (!current) return unresolved('invalid-redirect');
+      const userId = context.userId;
+      if (!userId) return unresolved('fetch-failed');
+      if (allowanceDenial(await hasDailyAllowance(userId))) return unresolved('fetch-failed');
+
       const deadline = now() + SHARE_RESOLUTION_BUDGET_MS;
       const remainingMs = () => deadline - now();
+      const slot = await reserveRequestSlot(guardrails, true, sleep, remainingMs);
+      if (!slot) return unresolved('fetch-failed');
+      const releaseSlot = async () => { await guardrails.releaseRequestSlot(slot); };
+      const fail = async (error: LinkResolution['error']): Promise<InstagramShareResolution> => {
+        await releaseSlot();
+        return unresolved(error);
+      };
+      if (remainingMs() <= 0) return fail('fetch-failed');
+      let charged: AllowanceCheck;
+      try {
+        charged = await chargeDailyRequest(userId);
+      } catch (error) {
+        await releaseSlot();
+        throw error;
+      }
+      if (allowanceDenial(charged)) return fail('fetch-failed');
 
       for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-        const slot = await reserveRequestSlot(guardrails, true, sleep, remainingMs);
-        if (!slot) return unresolved('fetch-failed');
         const timeLeft = remainingMs();
-        if (timeLeft <= 0) {
-          await guardrails.releaseRequestSlot(slot);
-          return unresolved('fetch-failed');
-        }
+        if (timeLeft <= 0) return fail('fetch-failed');
         let response: Response;
         try {
           response = await fetcher(current, {
@@ -565,7 +651,7 @@ export function createInstagramShareResolver(deps: ShareResolverDeps = {}) {
             headers: REQUEST_HEADERS,
           });
         } catch {
-          return unresolved('fetch-failed');
+          return fail('fetch-failed');
         }
         try {
           await response.body?.cancel();
@@ -575,37 +661,49 @@ export function createInstagramShareResolver(deps: ShareResolverDeps = {}) {
 
         if (response.status === 429) {
           await guardrails.openBreaker();
-          return unresolved('fetch-failed');
+          return fail('fetch-failed');
         }
-        if (response.status < 300 || response.status >= 400) return unresolved('not-canonical');
-        if (hop === MAX_REDIRECTS) return unresolved('hop-limit');
+        if (response.status < 300 || response.status >= 400) return fail('not-canonical');
+        if (hop === MAX_REDIRECTS) return fail('hop-limit');
         const location = response.headers.get('location');
-        if (!location) return unresolved('not-canonical');
+        if (!location) return fail('not-canonical');
         let next: URL | null;
         try {
           next = allowedInstagramPageUrl(new URL(location, current).toString());
         } catch {
           next = null;
         }
-        if (!next) return unresolved('invalid-redirect');
+        if (!next) return fail('invalid-redirect');
         if (CHALLENGE_PATH.test(next.pathname)) {
           await guardrails.openBreaker();
-          return unresolved('fetch-failed');
+          return fail('fetch-failed');
         }
-        if (LOGIN_PATH.test(next.pathname)) return unresolved('not-canonical');
+        if (LOGIN_PATH.test(next.pathname)) {
+          if (shareToken) await recordShareLoginWall(guardrails, shareToken);
+          return fail('not-canonical');
+        }
 
         const parsed = parseSocialLink(next.toString());
-        if (!parsed.supported || parsed.link.platform !== 'instagram') return unresolved('not-canonical');
+        if (!parsed.supported || parsed.link.platform !== 'instagram') return fail('not-canonical');
         if (parsed.link.kind === 'instagram-share') {
           current = next;
           continue;
         }
+        if (shareToken && parsed.link.postId) {
+          await guardrails.setShareCache(
+            shareToken,
+            { kind: parsed.link.kind, postId: parsed.link.postId },
+            INSTAGRAM_PREVIEW_CACHE_TTLS.positive,
+          );
+        }
         return {
           link: { ...parsed.link, originalUrl: link.originalUrl },
           resolution: { status: 'resolved' },
+          heldSlot: slot,
+          releaseSlot,
         };
       }
-      return unresolved('hop-limit');
+      return fail('hop-limit');
     } catch (error) {
       console.warn('[Instagram Preview Provider] share link resolution failed:', error);
       return unresolved('fetch-failed');

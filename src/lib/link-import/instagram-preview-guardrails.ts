@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { Redis } from '@upstash/redis';
-import type { LinkDetails, LinkProviderReason } from '@/types/link-import';
+import type { LinkDetails, LinkKind, LinkProviderReason } from '@/types/link-import';
 
 const POSITIVE_CACHE_MS = 7 * 24 * 60 * 60 * 1000;
 const GONE_CACHE_MS = 24 * 60 * 60 * 1000;
@@ -17,6 +17,12 @@ export interface InstagramPreviewCacheEntry {
   details?: LinkDetails;
 }
 
+export interface InstagramShareCacheEntry {
+  reason?: LinkProviderReason;
+  kind?: LinkKind;
+  postId?: string;
+}
+
 export interface InstagramPreviewRedisClient {
   get<TData = unknown>(key: string): Promise<TData | null>;
   set(key: string, value: unknown, options?: { ex?: number; px?: number; nx?: boolean }): Promise<unknown>;
@@ -27,6 +33,8 @@ export interface InstagramPreviewRedisClient {
 export interface InstagramPreviewGuardrails {
   getCache(postId: string): Promise<InstagramPreviewCacheEntry | undefined>;
   setCache(postId: string, entry: InstagramPreviewCacheEntry, ttlMs: number): Promise<void>;
+  getShareCache(shareToken: string): Promise<InstagramShareCacheEntry | undefined>;
+  setShareCache(shareToken: string, entry: InstagramShareCacheEntry, ttlMs: number): Promise<void>;
   isBreakerOpen(): Promise<boolean>;
   openBreaker(): Promise<number>;
   clearBreaker(): Promise<void>;
@@ -47,6 +55,13 @@ export function createInstagramPreviewGuardrails(
     },
     async setCache(postId, entry, ttlMs) {
       await redis.set(`${PREFIX}:${postId}`, entry, { ex: Math.max(1, Math.ceil(ttlMs / 1000)) });
+    },
+    async getShareCache(shareToken) {
+      const entry = await redis.get<InstagramShareCacheEntry>(`${PREFIX}:share:${shareToken}`);
+      return entry ?? undefined;
+    },
+    async setShareCache(shareToken, entry, ttlMs) {
+      await redis.set(`${PREFIX}:share:${shareToken}`, entry, { ex: Math.max(1, Math.ceil(ttlMs / 1000)) });
     },
     async isBreakerOpen() {
       const openUntil = await redis.get<number>(`${PREFIX}:breaker:until`);

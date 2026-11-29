@@ -276,8 +276,13 @@ async function refreshExistingLink(
   link: CanonicalSocialLink,
   resolution: LinkResolution,
   caption: string | undefined,
+  heldSlot?: string,
 ): Promise<{ source: SourceRow; requeued: boolean }> {
-  const enrichment = await enrichLinkDetails(link, undefined, { userId: tdb.userId, waitForSlot: true });
+  const enrichment = await enrichLinkDetails(link, undefined, {
+    userId: tdb.userId,
+    waitForSlot: true,
+    ...(heldSlot ? { heldSlot } : {}),
+  });
   const details = enrichment.details;
   const priorMeta = (existing.meta ?? {}) as SourceMeta;
   const priorLink = priorMeta.link;
@@ -389,74 +394,90 @@ export async function saveSocialLink(
   let resolution: LinkResolution = link.needsResolution
     ? { status: 'unresolved', error: 'not-canonical' }
     : { status: 'not-needed' };
+  let shareSlot: { token: string; release: () => Promise<void> } | undefined;
   if (link.needsResolution) {
-    const resolved = await resolveSocialShortLink(link);
+    const resolved = await resolveSocialShortLink(link, { userId });
     link = resolved.link;
     resolution = resolved.resolution;
+    if (resolved.heldSlot && resolved.releaseSlot) {
+      shareSlot = { token: resolved.heldSlot, release: resolved.releaseSlot };
+    }
   }
 
-  const caption = input.caption?.trim() || undefined;
-  const tdb = forUser(userId);
-  const urls = candidateUris(parsedLink.link, link);
-  const existing = await findExistingLink(tdb, urls, link.postId);
-  if (existing) {
-    const refreshed = await refreshExistingLink(tdb, existing, parsedLink.link, link, resolution, caption);
-    if (refreshed.requeued) scheduleProcessing();
-    return { ok: true, source: refreshed.source, duplicate: true };
+  try {
+    const caption = input.caption?.trim() || undefined;
+    const tdb = forUser(userId);
+    const urls = candidateUris(parsedLink.link, link);
+    const existing = await findExistingLink(tdb, urls, link.postId);
+    if (existing) {
+      const refreshed = await refreshExistingLink(
+        tdb, existing, parsedLink.link, link, resolution, caption, shareSlot?.token,
+      );
+      if (refreshed.requeued) scheduleProcessing();
+      return { ok: true, source: refreshed.source, duplicate: true };
+    }
+
+    const enrichment = await enrichLinkDetails(link, undefined, {
+      userId,
+      waitForSlot: true,
+      ...(shareSlot ? { heldSlot: shareSlot.token } : {}),
+    });
+    const details = enrichment.details;
+    const effectiveCaption = caption || details.caption;
+    const metaLink = buildLinkMeta(
+      parsedLink.link,
+      link,
+      resolution,
+      effectiveCaption,
+      details,
+      enrichment.providers,
+    );
+    const meta: SourceMeta = {
+      url: link.canonicalUrl,
+      platform: link.platform,
+      ...(details.title ? { title: details.title } : {}),
+      ...(details.author || link.handle ? { author: details.author ?? `@${link.handle}` } : {}),
+      link: metaLink,
+    };
+    const ocrText = extractionContext(link, effectiveCaption, details);
+    const sourceId = `src_${crypto.randomUUID()}`;
+    const now = new Date().toISOString();
+
+    const saved = await tdb.transaction(async (tx) => {
+      const concurrent = await findExistingLink(tx, urls, link.postId);
+      if (concurrent) return { source: concurrent, duplicate: true as const };
+      const [source] = await tx.insert(sourcesCurrentSchema, {
+        id: sourceId,
+        type: 'url',
+        uri: link.canonicalUrl,
+        hash: null,
+        ocrText,
+        lang: 'en',
+        meta,
+        createdAt: now,
+        updatedAt: now,
+        processingStatus: 'queued',
+        processingAttempts: 0,
+        processingInterruptions: 0,
+        processingError: null,
+        processingStartedAt: null,
+        processingLeaseId: null,
+        nextAttemptAt: null,
+      }).returning();
+      return { source, duplicate: false as const };
+    });
+
+    if (saved.duplicate) {
+      const refreshed = await refreshExistingLink(
+        tdb, saved.source, parsedLink.link, link, resolution, caption, shareSlot?.token,
+      );
+      if (refreshed.requeued) scheduleProcessing();
+      return { ok: true, source: refreshed.source, duplicate: true };
+    }
+
+    scheduleProcessing();
+    return { ok: true, source: saved.source, duplicate: false };
+  } finally {
+    await shareSlot?.release();
   }
-
-  const enrichment = await enrichLinkDetails(link, undefined, { userId, waitForSlot: true });
-  const details = enrichment.details;
-  const effectiveCaption = caption || details.caption;
-  const metaLink = buildLinkMeta(
-    parsedLink.link,
-    link,
-    resolution,
-    effectiveCaption,
-    details,
-    enrichment.providers,
-  );
-  const meta: SourceMeta = {
-    url: link.canonicalUrl,
-    platform: link.platform,
-    ...(details.title ? { title: details.title } : {}),
-    ...(details.author || link.handle ? { author: details.author ?? `@${link.handle}` } : {}),
-    link: metaLink,
-  };
-  const ocrText = extractionContext(link, effectiveCaption, details);
-  const sourceId = `src_${crypto.randomUUID()}`;
-  const now = new Date().toISOString();
-
-  const saved = await tdb.transaction(async (tx) => {
-    const concurrent = await findExistingLink(tx, urls, link.postId);
-    if (concurrent) return { source: concurrent, duplicate: true as const };
-    const [source] = await tx.insert(sourcesCurrentSchema, {
-      id: sourceId,
-      type: 'url',
-      uri: link.canonicalUrl,
-      hash: null,
-      ocrText,
-      lang: 'en',
-      meta,
-      createdAt: now,
-      updatedAt: now,
-      processingStatus: 'queued',
-      processingAttempts: 0,
-      processingInterruptions: 0,
-      processingError: null,
-      processingStartedAt: null,
-      processingLeaseId: null,
-      nextAttemptAt: null,
-    }).returning();
-    return { source, duplicate: false as const };
-  });
-
-  if (saved.duplicate) {
-    const refreshed = await refreshExistingLink(tdb, saved.source, parsedLink.link, link, resolution, caption);
-    if (refreshed.requeued) scheduleProcessing();
-    return { ok: true, source: refreshed.source, duplicate: true };
-  }
-
-  scheduleProcessing();
-  return { ok: true, source: saved.source, duplicate: false };
 }

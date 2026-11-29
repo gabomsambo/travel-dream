@@ -82,6 +82,12 @@ export interface LinkProviderContext {
    * queue keeps deferring instead of blocking a worker.
    */
   waitForSlot?: boolean;
+  /**
+   * App-wide request slot already leased by the caller for this save. The
+   * provider must use it instead of reserving another and must not release
+   * it; the caller releases it when the save finishes.
+   */
+  heldSlot?: string;
 }
 
 export interface LinkProviderRecord {

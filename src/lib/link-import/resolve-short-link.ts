@@ -1,6 +1,6 @@
 import type { CanonicalSocialLink, LinkResolution } from '@/types/link-import';
 import { parseSocialLink } from './url';
-import { resolveInstagramShareLink } from './providers/instagram-preview';
+import { resolveInstagramShareLink, type InstagramShareResolutionContext } from './providers/instagram-preview';
 
 const MAX_REDIRECTS = 5;
 const RESOLUTION_TIMEOUT_MS = 5_000;
@@ -10,6 +10,8 @@ type Fetcher = (input: string | URL, init?: RequestInit) => Promise<Response>;
 export interface TikTokShortLinkResolution {
   link: CanonicalSocialLink;
   resolution: LinkResolution;
+  heldSlot?: string;
+  releaseSlot?: () => Promise<void>;
 }
 
 function isTikTokHost(hostname: string): boolean {
@@ -97,7 +99,10 @@ export async function resolveTikTokShortLink(
  * One entry point for every short or share link: TikTok short links and
  * Instagram share links each resolve through their own host's redirects.
  */
-export async function resolveSocialShortLink(link: CanonicalSocialLink): Promise<TikTokShortLinkResolution> {
-  if (link.platform === 'instagram') return resolveInstagramShareLink(link);
+export async function resolveSocialShortLink(
+  link: CanonicalSocialLink,
+  context: InstagramShareResolutionContext = {},
+): Promise<TikTokShortLinkResolution> {
+  if (link.platform === 'instagram') return resolveInstagramShareLink(link, context);
   return resolveTikTokShortLink(link);
 }

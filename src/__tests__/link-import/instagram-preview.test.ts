@@ -48,13 +48,19 @@ function link(url = 'https://www.instagram.com/p/POSTfixture1/') {
 
 function guardrailStub() {
   const cache = new Map<string, { details?: object; reason?: string }>();
+  const shareCache = new Map<string, { kind?: string; postId?: string; reason?: string }>();
   const loginWalls = new Set<string>();
   let breakerOpen = false;
   const guardrails = {
     cache,
+    shareCache,
     loginWalls,
     getCache: jest.fn(async (id: string) => cache.get(id)),
     setCache: jest.fn(async (id: string, entry: { details?: object; reason?: string }) => { cache.set(id, entry); }),
+    getShareCache: jest.fn(async (id: string) => shareCache.get(id)),
+    setShareCache: jest.fn(async (id: string, entry: { kind?: string; postId?: string; reason?: string }) => {
+      shareCache.set(id, entry);
+    }),
     isBreakerOpen: jest.fn(async () => breakerOpen),
     openBreaker: jest.fn(async () => { breakerOpen = true; return 15 * 60_000; }),
     clearBreaker: jest.fn(async () => { breakerOpen = false; loginWalls.clear(); }),
@@ -66,6 +72,7 @@ function guardrailStub() {
     releaseRequestSlot: jest.fn(async () => undefined),
   } as unknown as InstagramPreviewGuardrails & {
     cache: Map<string, { details?: object; reason?: string }>;
+    shareCache: Map<string, { kind?: string; postId?: string; reason?: string }>;
     loginWalls: Set<string>;
     openBreaker: jest.Mock;
     clearBreaker: jest.Mock;
@@ -73,7 +80,7 @@ function guardrailStub() {
     reserveRequestSlot: jest.Mock;
     releaseRequestSlot: jest.Mock;
   };
-  return { guardrails, cache };
+  return { guardrails, cache, shareCache };
 }
 
 function setup(fetcher: typeof fetch, options: { enabled?: boolean; daily?: boolean } = {}) {
@@ -293,15 +300,19 @@ describe('Instagram share-link resolution', () => {
   const shareLink = () => link('https://www.instagram.com/share/reel/BAMyqDSZOKl/?igsh=abc123');
 
   function resolver(fetcher: typeof fetch, enabled = true) {
-    const { guardrails } = guardrailStub();
+    const { guardrails, shareCache } = guardrailStub();
+    const hasDailyAllowance = jest.fn(async () => true);
+    const chargeDailyRequest = jest.fn(async () => true);
     const resolve = createInstagramShareResolver({
       enabled: () => enabled,
       getGuardrails: () => guardrails,
+      hasDailyAllowance,
+      chargeDailyRequest,
       fetcher,
       sleep: jest.fn(async () => undefined),
       now: () => 1_800_000_000_000,
     });
-    return { resolve, guardrails };
+    return { resolve, guardrails, shareCache, hasDailyAllowance, chargeDailyRequest };
   }
 
   it('follows the same-host share redirect and uses the final post shortcode, not the share token', async () => {
@@ -309,9 +320,9 @@ describe('Instagram share-link resolution', () => {
       location: 'https://www.instagram.com/reel/DLHx_WNoXoY/?igsh=abc123',
     }));
     const { resolve, guardrails } = resolver(fetcher);
-    const result = await resolve(shareLink());
+    const result = await resolve(shareLink(), { userId: 'alice' });
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       resolution: { status: 'resolved' },
       link: expect.objectContaining({
         platform: 'instagram',
@@ -335,7 +346,7 @@ describe('Instagram share-link resolution', () => {
       .mockResolvedValueOnce(response(null, 301, { location: '/share/p/BAnextHop12/' }))
       .mockResolvedValueOnce(response(null, 302, { location: '/gencat/p/CQdSTP1CJ5z/' }));
     const { resolve } = resolver(fetcher as unknown as typeof fetch);
-    await expect(resolve(link('https://instagr.am/share/BAMyqDSZOKl'))).resolves.toMatchObject({
+    await expect(resolve(link('https://instagr.am/share/BAMyqDSZOKl'), { userId: 'alice' })).resolves.toMatchObject({
       resolution: { status: 'resolved' },
       link: { kind: 'instagram-post', postId: 'CQdSTP1CJ5z' },
     });
@@ -345,7 +356,7 @@ describe('Instagram share-link resolution', () => {
   it('makes no request while the reader switch is off', async () => {
     const fetcher = jest.fn();
     const { resolve } = resolver(fetcher, false);
-    await expect(resolve(shareLink())).resolves.toMatchObject({
+    await expect(resolve(shareLink(), { userId: 'alice' })).resolves.toMatchObject({
       resolution: { status: 'unresolved', error: 'disabled' },
       link: { kind: 'instagram-share', needsResolution: true },
     });
@@ -354,20 +365,20 @@ describe('Instagram share-link resolution', () => {
 
   it('stays unresolved on login, off-host and non-redirect answers, and opens the breaker on a challenge', async () => {
     const login = resolver(jest.fn(async () => response(null, 302, { location: '/accounts/login/?next=x' })));
-    await expect(login.resolve(shareLink())).resolves.toMatchObject({ resolution: { status: 'unresolved', error: 'not-canonical' } });
+    await expect(login.resolve(shareLink(), { userId: 'alice' })).resolves.toMatchObject({ resolution: { status: 'unresolved', error: 'not-canonical' } });
     expect(login.guardrails.openBreaker).not.toHaveBeenCalled();
 
     const offHost = resolver(jest.fn(async () => response(null, 302, { location: 'https://attacker.example/reel/DLHx_WNoXoY/' })));
-    await expect(offHost.resolve(shareLink())).resolves.toMatchObject({ resolution: { status: 'unresolved', error: 'invalid-redirect' } });
+    await expect(offHost.resolve(shareLink(), { userId: 'alice' })).resolves.toMatchObject({ resolution: { status: 'unresolved', error: 'invalid-redirect' } });
 
     const shell = resolver(jest.fn(async () => response('<title>Instagram</title>', 200)));
-    await expect(shell.resolve(shareLink())).resolves.toMatchObject({
+    await expect(shell.resolve(shareLink(), { userId: 'alice' })).resolves.toMatchObject({
       resolution: { status: 'unresolved', error: 'not-canonical' },
       link: { kind: 'instagram-share' },
     });
 
     const challenge = resolver(jest.fn(async () => response(null, 302, { location: '/challenge/' })));
-    await expect(challenge.resolve(shareLink())).resolves.toMatchObject({ resolution: { status: 'unresolved' } });
+    await expect(challenge.resolve(shareLink(), { userId: 'alice' })).resolves.toMatchObject({ resolution: { status: 'unresolved' } });
     expect(challenge.guardrails.openBreaker).toHaveBeenCalledTimes(1);
   });
 
@@ -375,10 +386,128 @@ describe('Instagram share-link resolution', () => {
     const fetcher = jest.fn();
     const { resolve, guardrails } = resolver(fetcher);
     await guardrails.openBreaker();
-    await expect(resolve(shareLink())).resolves.toMatchObject({ resolution: { status: 'unresolved' } });
-    await expect(resolve(link('https://www.instagram.com/p/POSTfixture1/'))).resolves.toMatchObject({
+    await expect(resolve(shareLink(), { userId: 'alice' })).resolves.toMatchObject({ resolution: { status: 'unresolved' } });
+    await expect(resolve(link('https://www.instagram.com/p/POSTfixture1/'), { userId: 'alice' })).resolves.toMatchObject({
       resolution: { status: 'not-needed' },
     });
     expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('charges one daily read for a multi-hop resolution', async () => {
+    const fetcher = jest.fn()
+      .mockResolvedValueOnce(response(null, 301, { location: '/share/p/BAnextHop12/' }))
+      .mockResolvedValueOnce(response(null, 302, { location: '/p/CQdSTP1CJ5z/' }));
+    const { resolve, hasDailyAllowance, chargeDailyRequest } = resolver(fetcher as unknown as typeof fetch);
+    await expect(resolve(shareLink(), { userId: 'alice' })).resolves.toMatchObject({
+      resolution: { status: 'resolved' },
+    });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(hasDailyAllowance).toHaveBeenCalledTimes(1);
+    expect(chargeDailyRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the link unresolved without fetching when the daily allowance is spent or unreadable', async () => {
+    for (const allowance of [false, 'unreadable'] as const) {
+      const fetcher = jest.fn();
+      const { guardrails } = guardrailStub();
+      const chargeDailyRequest = jest.fn(async () => true);
+      const resolve = createInstagramShareResolver({
+        enabled: () => true,
+        getGuardrails: () => guardrails,
+        hasDailyAllowance: jest.fn(async () => allowance),
+        chargeDailyRequest,
+        fetcher,
+        sleep: jest.fn(async () => undefined),
+        now: () => 1_800_000_000_000,
+      });
+      await expect(resolve(shareLink(), { userId: 'alice' })).resolves.toMatchObject({
+        resolution: { status: 'unresolved' },
+      });
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(chargeDailyRequest).not.toHaveBeenCalled();
+      expect(guardrails.reserveRequestSlot).not.toHaveBeenCalled();
+    }
+  });
+
+  it('serves a repeated share from the resolution cache without a request or allowance charge', async () => {
+    const fetcher = jest.fn(async () => response(null, 302, { location: '/reel/DLHx_WNoXoY/' }));
+    const { resolve, hasDailyAllowance, chargeDailyRequest } = resolver(fetcher);
+    const first = await resolve(shareLink(), { userId: 'alice' });
+    const second = await resolve(shareLink(), { userId: 'alice' });
+
+    expect(first.heldSlot).toEqual(expect.any(String));
+    expect(second).toMatchObject({
+      resolution: { status: 'resolved' },
+      link: { kind: 'instagram-reel', postId: 'DLHx_WNoXoY' },
+    });
+    expect(second.heldSlot).toBeUndefined();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(hasDailyAllowance).toHaveBeenCalledTimes(1);
+    expect(chargeDailyRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('records a login redirect during resolution against the share token without opening the breaker', async () => {
+    const { resolve, guardrails, shareCache } = resolver(
+      jest.fn(async () => response(null, 302, { location: '/accounts/login/?next=%2Fshare%2F' })),
+    );
+    await expect(resolve(shareLink(), { userId: 'alice' })).resolves.toMatchObject({
+      resolution: { status: 'unresolved', error: 'not-canonical' },
+    });
+    expect(guardrails.recordLoginWall).toHaveBeenCalledWith('BAMyqDSZOKl');
+    expect(guardrails.openBreaker).not.toHaveBeenCalled();
+    expect(shareCache.get('BAMyqDSZOKl')).toEqual({ reason: 'blocked' });
+  });
+
+  it('leases one global slot across share resolution and the preview read', async () => {
+    const fetcher = jest.fn()
+      .mockResolvedValueOnce(response(null, 302, { location: 'https://www.instagram.com/reel/REELfixture1/?igsh=abc123' }))
+      .mockResolvedValueOnce(response(html('reel.html')));
+    const { guardrails } = guardrailStub();
+    let held: string | null = null;
+    let leases = 0;
+    (guardrails.reserveRequestSlot as jest.Mock).mockImplementation(async () => {
+      if (held) return null;
+      leases += 1;
+      held = `slot-${leases}`;
+      return held;
+    });
+    (guardrails.releaseRequestSlot as jest.Mock).mockImplementation(async () => { held = null; });
+    const hasDailyAllowance = jest.fn(async () => true);
+    const chargeDailyRequest = jest.fn(async () => true);
+    const resolve = createInstagramShareResolver({
+      enabled: () => true,
+      getGuardrails: () => guardrails,
+      hasDailyAllowance,
+      chargeDailyRequest,
+      fetcher,
+      sleep: jest.fn(async () => undefined),
+      now: () => 1_800_000_000_000,
+    });
+    const provider = createInstagramPreviewProvider({
+      enabled: () => true,
+      getGuardrails: () => guardrails,
+      hasDailyAllowance,
+      chargeDailyRequest,
+      fetcher,
+      sleep: jest.fn(async () => undefined),
+      random: () => 0,
+      now: () => 1_800_000_000_000,
+    });
+
+    const resolved = await resolve(shareLink(), { userId: 'alice' });
+    expect(resolved.heldSlot).toBe('slot-1');
+    await expect(provider.getDetails(resolved.link, {
+      userId: 'alice',
+      waitForSlot: true,
+      heldSlot: resolved.heldSlot,
+    })).resolves.toMatchObject({
+      details: expect.objectContaining({ authorHandle: 'coastwalks' }),
+    });
+    await resolved.releaseSlot?.();
+
+    expect(guardrails.reserveRequestSlot).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(guardrails.releaseRequestSlot).toHaveBeenCalledTimes(1);
+    expect(held).toBeNull();
   });
 });

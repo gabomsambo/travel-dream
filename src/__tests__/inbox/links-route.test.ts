@@ -174,6 +174,7 @@ describe('POST /api/inbox/links', () => {
     const second = await secondResponse.json() as { sourceId: string; duplicate: boolean };
     expect(resolveSocialShortLink).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'instagram-share', needsResolution: true }),
+      { userId: ALICE.id },
     );
     expect(second).toMatchObject({ sourceId: first.sourceId, duplicate: true });
     expect(await readCell("SELECT count(*) FROM sources WHERE user_id = ? AND type = 'url'", [ALICE.id])).toBe(1);
@@ -181,6 +182,27 @@ describe('POST /api/inbox/links', () => {
     expect(meta.link.postId).toBe('DLHx_WNoXoY');
     expect(meta.link.postId).not.toBe('BAMyqDSZOKl');
     expect(meta.link.aliasUrls).toEqual(expect.arrayContaining(['https://www.instagram.com/share/reel/BAMyqDSZOKl/']));
+  });
+
+  it('reuses and releases the share resolver slot while reading the resolved post', async () => {
+    const resolved = parseSocialLink('https://www.instagram.com/p/C8abcDEFghi/');
+    if (!resolved.supported) throw new Error('post fixture did not parse');
+    const releaseSlot = jest.fn(async () => undefined);
+    (resolveSocialShortLink as jest.Mock).mockResolvedValueOnce({
+      link: { ...resolved.link, originalUrl: 'https://www.instagram.com/share/p/BAMyqDSZOKl/' },
+      resolution: { status: 'resolved' },
+      heldSlot: 'slot-1',
+      releaseSlot,
+    });
+
+    const response = await save('https://www.instagram.com/share/p/BAMyqDSZOKl/');
+    expect(response.status).toBe(201);
+    expect(enrichLinkDetails).toHaveBeenCalledWith(
+      expect.objectContaining({ postId: 'C8abcDEFghi' }),
+      undefined,
+      { userId: ALICE.id, waitForSlot: true, heldSlot: 'slot-1' },
+    );
+    expect(releaseSlot).toHaveBeenCalledTimes(1);
   });
 
   it('keeps an unresolved Instagram share link without inventing a postId from its token', async () => {

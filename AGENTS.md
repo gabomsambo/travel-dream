@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Travel Dreams (tabidreams.com) is a full-stack travel planning app built with **Next.js 15 App Router**, **Turso** (cloud SQLite) + **Drizzle ORM**, **NextAuth v5** (Google OAuth), **Vercel Blob** storage, **Radix UI** + **Tailwind CSS**, **Mapbox GL** + **Leaflet**, and LLM integrations (OpenAI, Anthropic, Gemini). Rate limiting via Upstash Redis. Hosted on Vercel.
+Travel Dreams (tabidreams.com) is a full-stack travel planning app built with **Next.js 15 App Router**, **Turso** (cloud SQLite) + **Drizzle ORM**, **NextAuth v5** (Google OAuth and credentials), **Vercel Blob** storage, **Radix UI** + **Tailwind CSS**, **Mapbox GL** + **Leaflet**, and LLM integrations (OpenAI, Anthropic, Gemini). Rate limiting via Upstash Redis. Hosted on Vercel.
 
 ## Subagent-First Development (MANDATORY)
 

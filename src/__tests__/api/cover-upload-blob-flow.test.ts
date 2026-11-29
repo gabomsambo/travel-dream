@@ -35,10 +35,15 @@ jest.mock('@/lib/auth-helpers', () => ({
   requireAuthForApi: jest.fn(),
   isAuthError: jest.fn(() => false),
 }));
-jest.mock('@/lib/spend-guard', () => ({
-  reserveSpend: jest.fn().mockResolvedValue(undefined),
-  SpendLimitError: class SpendLimitError extends Error { code = 'limit'; },
-}));
+jest.mock('@/lib/spend-guard', () => {
+  class SpendLimitError extends Error {
+    constructor(readonly code: 'limit' | 'unavailable', provider: string) {
+      super(`spend ${code}: ${provider}`);
+      this.name = 'SpendLimitError';
+    }
+  }
+  return { reserveSpend: jest.fn().mockResolvedValue(undefined), SpendLimitError };
+});
 
 jest.mock('@/lib/db-queries', () => ({
   getCollectionById: jest.fn(),
@@ -60,7 +65,7 @@ import { requireAuthForApi } from '@/lib/auth-helpers';
 import { getCollectionById } from '@/lib/db-queries';
 import { updateCollection } from '@/lib/db-mutations';
 import { del } from '@vercel/blob';
-import { reserveSpend } from '@/lib/spend-guard';
+import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
 
 const mockRequireAuth = requireAuthForApi as jest.Mock;
 const mockGetCollection = getCollectionById as jest.Mock;
@@ -312,6 +317,19 @@ describe('collection cover upload lands on Vercel Blob, never on local disk', ()
 });
 
 describe('POST /api/blob/upload refuses keys and types the cover flow would never produce', () => {
+  it('returns the spend-limit copy instead of a generic failure', async () => {
+    const limit = new SpendLimitError('limit', 'blob-bytes');
+    (reserveSpend as jest.Mock).mockRejectedValueOnce(limit);
+    const pathname = coverBlobPathname(COLLECTION_ID, 'image/jpeg', '1700000000009')!;
+
+    const res = await BLOB_UPLOAD_TOKEN(tokenRequest(pathname, 'image/jpeg') as never);
+    const body = await res.json();
+
+    expect(res.status).toBe(429);
+    expect(body.error).toBe(limit.message);
+    expect(body.clientToken).toBeUndefined();
+  });
+
   it.each([
     ['a traversal segment', 'collections/../../../etc/passwd'],
     ['an absolute path', '/etc/passwd'],

@@ -6,6 +6,8 @@ import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
 
 export const runtime = 'nodejs';
 
+const INVALID_UPLOAD_PATH = 'Invalid upload path';
+
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
     const user = await requireAuthForApi();
@@ -19,7 +21,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         // from user-supplied filenames, so refuse traversal-shaped keys before
         // minting a token.
         if (!isSafeBlobPathname(pathname)) {
-          throw new Error('Invalid upload path');
+          throw new Error(INVALID_UPLOAD_PATH);
         }
         // Reserve the full token size before Vercel can accept the upload; the
         // browser's declared file size is not an authorization boundary.
@@ -49,6 +51,9 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
         { error: error.message },
         { status: error.code === 'limit' ? 429 : 503 },
       );
+    }
+    if (error instanceof Error && error.message === INVALID_UPLOAD_PATH) {
+      return NextResponse.json({ error: INVALID_UPLOAD_PATH }, { status: 500 });
     }
     console.error('[Blob Upload] Error:', error);
     return NextResponse.json(

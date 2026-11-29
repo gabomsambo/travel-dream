@@ -246,9 +246,10 @@ function shouldRequeueExisting(
   hasRetainedExtraction: boolean,
 ): boolean {
   if (status === 'failed' || status === 'stalled') return true;
-  if (status === 'completed' && !hasPlaces) return true;
   const captionChanged = Boolean(caption) && caption !== priorCaption;
-  if (captionChanged && !hasRetainedExtraction) return true;
+  if (captionChanged && hasRetainedExtraction) return false;
+  if (status === 'completed' && !hasPlaces) return true;
+  if (captionChanged) return true;
   return false;
 }
 

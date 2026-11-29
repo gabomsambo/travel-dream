@@ -6,10 +6,15 @@ jest.mock('@/lib/spend-guard', () => ({ reserveSpend: jest.fn().mockResolvedValu
 const mockCacheValues = new Map<string, unknown>();
 jest.mock('@/lib/redis-json-cache', () => ({
   cacheKey: (_namespace: string, input: string) => input,
-  getOrLoadCachedJson: async (key: string, _ttl: number, load: () => Promise<unknown>) => {
+  getOrLoadCachedJson: async (
+    key: string,
+    _ttl: number,
+    load: () => Promise<unknown>,
+    shouldCache?: (value: unknown) => boolean,
+  ) => {
     if (mockCacheValues.has(key)) return mockCacheValues.get(key);
     const value = await load();
-    mockCacheValues.set(key, value);
+    if (!shouldCache || shouldCache(value)) mockCacheValues.set(key, value);
     return value;
   },
 }));
@@ -123,21 +128,33 @@ describe('google-places adapter', () => {
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 
-  it('does not cache a search whose thumbnail fetch failed', async () => {
+  it('returns resolvable photos and retries a search whose thumbnail fetch failed', async () => {
+    const details = {
+      id: 'gpl_broken',
+      photos: [
+        { name: 'places/gpl_broken/photos/P1' },
+        { name: 'places/gpl_broken/photos/P2' },
+      ],
+    };
     (global.fetch as jest.Mock)
-      .mockResolvedValueOnce(jsonResponse({ id: 'gpl_broken', photos: [{ name: 'places/gpl_broken/photos/P1' }] }))
+      .mockResolvedValueOnce(jsonResponse(details))
+      .mockResolvedValueOnce(jsonResponse({ photoUri: 'https://lh3.googleusercontent.com/one' }))
       .mockResolvedValueOnce(jsonResponse({}, { status: 500 }));
 
-    await expect(googleAdapter.search({ query: 'x', placeId: 'plc', googlePlaceId: 'gpl_broken' }))
-      .rejects.toBeInstanceOf(GooglePlacesApiError);
+    const partial = await googleAdapter.search({ query: 'x', placeId: 'plc', googlePlaceId: 'gpl_broken' });
+    expect(partial.items).toHaveLength(1);
+    expect(partial.items[0].thumbnailUrl).toBe('https://lh3.googleusercontent.com/one');
+    expect(global.fetch).toHaveBeenCalledTimes(3);
 
     (global.fetch as jest.Mock)
-      .mockResolvedValueOnce(jsonResponse({ id: 'gpl_broken', photos: [{ name: 'places/gpl_broken/photos/P1' }] }))
-      .mockResolvedValueOnce(jsonResponse({ photoUri: 'https://lh3.googleusercontent.com/retry' }));
+      .mockResolvedValueOnce(jsonResponse(details))
+      .mockResolvedValueOnce(jsonResponse({ photoUri: 'https://lh3.googleusercontent.com/retry-one' }))
+      .mockResolvedValueOnce(jsonResponse({ photoUri: 'https://lh3.googleusercontent.com/retry-two' }));
 
     const retried = await googleAdapter.search({ query: 'x', placeId: 'plc', googlePlaceId: 'gpl_broken' });
-    expect(retried.items[0].thumbnailUrl).toBe('https://lh3.googleusercontent.com/retry');
-    expect(global.fetch).toHaveBeenCalledTimes(4);
+    expect(retried.items).toHaveLength(2);
+    expect(retried.items[1].thumbnailUrl).toBe('https://lh3.googleusercontent.com/retry-two');
+    expect(global.fetch).toHaveBeenCalledTimes(6);
   });
 });
 

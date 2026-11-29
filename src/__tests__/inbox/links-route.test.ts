@@ -135,12 +135,13 @@ describe('POST /api/inbox/links', () => {
     expect(await readCell("SELECT count(*) FROM sources WHERE user_id = ? AND type = 'url'", [ALICE.id])).toBe(1);
   });
 
-  it('merges a new caption onto a completed duplicate, requeues, and keeps its paid extraction cache', async () => {
+  it('merges a new caption onto a completed duplicate in place and keeps its paid extraction cache', async () => {
     const first = await (await save(CANONICAL_VIDEO)).json() as { sourceId: string };
     await databaseExec(
-      `UPDATE sources SET processing_status = ?, meta = ? WHERE id = ?`,
+      `UPDATE sources SET processing_status = ?, processing_attempts = ?, meta = ? WHERE id = ?`,
       [
         'completed',
+        1,
         JSON.stringify({
           platform: 'tiktok',
           link: {
@@ -159,16 +160,18 @@ describe('POST /api/inbox/links', () => {
       ],
     );
 
+    (dispatchProcessors as jest.Mock).mockClear();
     const secondResponse = await save(CANONICAL_VIDEO, 'Try Manteigaria in Lisbon');
     const second = await secondResponse.json() as { sourceId: string; duplicate: boolean };
     expect(secondResponse.status).toBe(200);
     expect(second).toMatchObject({ sourceId: first.sourceId, duplicate: true });
-    expect(await readCell('SELECT processing_status FROM sources WHERE id = ?', [first.sourceId])).toBe('queued');
+    expect(await readCell('SELECT processing_status FROM sources WHERE id = ?', [first.sourceId])).toBe('completed');
+    expect(await readCell('SELECT processing_attempts FROM sources WHERE id = ?', [first.sourceId])).toBe(1);
     expect(String(await readCell('SELECT ocr_text FROM sources WHERE id = ?', [first.sourceId]))).toContain('Manteigaria in Lisbon');
     const meta = await jsonMeta(first.sourceId);
     expect(meta.link.captionText).toBe('Try Manteigaria in Lisbon');
     expect(meta.massUpload?.extraction).toEqual({ places: [] });
-    expect(dispatchProcessors).toHaveBeenCalled();
+    expect(dispatchProcessors).not.toHaveBeenCalled();
   });
 
   it('keeps a pasted caption when a re-save only reads the page caption', async () => {

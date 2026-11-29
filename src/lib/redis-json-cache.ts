@@ -29,9 +29,10 @@ export async function getOrLoadCachedJson<T>(
   key: string,
   ttlSeconds: number,
   load: () => Promise<T>,
+  shouldCache?: (value: T) => boolean,
 ): Promise<T> {
   const redis = getRedis();
-  return getOrLoadWithRedis(redis, key, ttlSeconds, load);
+  return getOrLoadWithRedis(redis, key, ttlSeconds, load, shouldCache);
 }
 
 export async function getOrLoadWithRedis<T>(
@@ -39,6 +40,7 @@ export async function getOrLoadWithRedis<T>(
   key: string,
   ttlSeconds: number,
   load: () => Promise<T>,
+  shouldCache?: (value: T) => boolean,
 ): Promise<T> {
   if (redis) {
     try {
@@ -49,7 +51,7 @@ export async function getOrLoadWithRedis<T>(
     }
   }
   const value = await load();
-  if (redis) {
+  if (redis && (!shouldCache || shouldCache(value))) {
     try {
       await redis.set(key, value, { ex: ttlSeconds });
     } catch {

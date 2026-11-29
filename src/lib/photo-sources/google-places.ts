@@ -229,16 +229,19 @@ async function search(input: PhotoSearchInput): Promise<PhotoSearchResult> {
     const thumbs = await Promise.all(
       photos.map((photo) => resolveThumb(photo.name, apiKey, userId)),
     );
-    // A failed media fetch is transient. Throwing keeps the 30-minute shared
-    // cache from storing a null thumbnail and serving it after the outage.
-    if (thumbs.some((thumb) => thumb === null)) {
-      throw new GooglePlacesApiError(502, 'Google photo media unavailable');
-    }
+    const items: PhotoSearchItem[] = [];
+    let complete = true;
+    photos.forEach((photo, i) => {
+      const thumb = thumbs[i];
+      if (thumb === null) {
+        complete = false;
+        return;
+      }
+      items.push(toPhotoItem(photo, thumb));
+    });
 
-    const items: PhotoSearchItem[] = photos.map((photo, i) => toPhotoItem(photo, thumbs[i]));
-
-    return { items, nextPage: null };
-  });
+    return { result: { items, nextPage: null }, complete };
+  }, ({ complete }) => complete).then(({ result }) => result);
 }
 
 const adapter: PhotoSourceAdapter = {

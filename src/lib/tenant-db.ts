@@ -45,6 +45,7 @@ import {
   attachments,
   collections,
   dismissedDuplicates,
+  mergeLogs,
   placeHearts,
   places,
   placesToCollections,
@@ -74,6 +75,9 @@ const DERIVED = [
   { table: attachments, ownerFk: attachments.placeId, owner: places },
   { table: placesToCollections, ownerFk: placesToCollections.collectionId, owner: collections },
   { table: sourcesToPlaces, ownerFk: sourcesToPlaces.sourceId, owner: sources },
+  // No user_id of its own. The surviving place (`target_id`) is the owner's,
+  // which is how delete-all and the cross-tenant sweep already treat the row.
+  { table: mergeLogs, ownerFk: mergeLogs.targetId, owner: places },
 ] as const;
 
 /** Any table this module will scope through its owner. */
@@ -84,7 +88,7 @@ function derivedEntry(table: DerivedTable): (typeof DERIVED)[number] {
   const entry = DERIVED.find((d) => getTableName(d.table) === name);
   if (!entry) {
     // Unreachable through the public API — the parameter types only admit the
-    // three tables above — but a runtime guard beats silently dropping the
+    // tables registered above — but a runtime guard beats silently dropping the
     // ownership predicate if someone widens the types later.
     throw new Error(`tenant-db: ${name} has no registered owner`);
   }

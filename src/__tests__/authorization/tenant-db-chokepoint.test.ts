@@ -26,6 +26,7 @@ import { eq, inArray } from 'drizzle-orm';
 import {
   attachments,
   collections,
+  mergeLogs,
   places,
   placesToCollections,
   uploadSessions,
@@ -304,6 +305,28 @@ describe('forUser() confines every query to one tenant, against a real database'
 
     const own = await tdb.findOwned(uploadSessions, FIXTURE.aliceSession);
     expect(own.status).toBe('ok');
+  });
+
+  it('cannot delete a merge log whose surviving place belongs to another tenant', async () => {
+    const { client } = require('@/db') as {
+      client: { execute: (q: { sql: string; args: unknown[] }) => Promise<unknown> };
+    };
+    await client.execute({ sql: 'DELETE FROM merge_logs', args: [] });
+    await client.execute({
+      sql: `INSERT INTO merge_logs (id, target_id, source_ids, confidence, performed_by, undone)
+            VALUES (?, ?, '[]', 0.9, 'user', 0), (?, ?, '[]', 0.9, 'user', 0)`,
+      args: ['mrg_alice', FIXTURE.alicePlace, 'mrg_bob', FIXTURE.bobPlace],
+    });
+
+    // The extra predicate names Bob's log explicitly. AND cannot undo the
+    // ownership clause, which follows the surviving place.
+    await forUser(ALICE.id).deleteVia(mergeLogs, eq(mergeLogs.id, 'mrg_bob'));
+    expect((await forUser(BOB.id).selectVia(mergeLogs)).map((row) => row.id)).toEqual(['mrg_bob']);
+
+    // Positive control: the same call against her own surviving place does delete.
+    await forUser(ALICE.id).deleteVia(mergeLogs, eq(mergeLogs.id, 'mrg_alice'));
+    expect(await forUser(ALICE.id).selectVia(mergeLogs)).toEqual([]);
+    expect((await forUser(BOB.id).selectVia(mergeLogs)).map((row) => row.id)).toEqual(['mrg_bob']);
   });
 
   it('scopes a transaction to the same user as the handle that opened it', async () => {

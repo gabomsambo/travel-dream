@@ -81,7 +81,10 @@ function warnings(): string {
 
 const priorPrivateToken = process.env.TIKTOK_PRIVATE_BLOB_READ_WRITE_TOKEN;
 
-beforeAll(() => assertLocalDatabase());
+beforeAll(async () => {
+  assertLocalDatabase();
+  await resetTenantFixture();
+});
 
 afterEach(() => {
   if (priorPrivateToken === undefined) delete process.env.TIKTOK_PRIVATE_BLOB_READ_WRITE_TOKEN;
@@ -89,6 +92,13 @@ afterEach(() => {
 });
 
 beforeEach(async () => {
+  // Both tables outlive a place delete, and dismissed_duplicates references
+  // users with no ON DELETE, so a leftover row makes the fixture's user reset fail.
+  const { client } = require('@/db') as {
+    client: { execute: (query: { sql: string; args: unknown[] }) => Promise<unknown> };
+  };
+  await client.execute({ sql: 'DELETE FROM dismissed_duplicates', args: [] });
+  await client.execute({ sql: 'DELETE FROM merge_logs', args: [] });
   await resetTenantFixture();
   (requireAuthForApi as jest.Mock).mockResolvedValue(ALICE);
   delete process.env.TIKTOK_PRIVATE_BLOB_READ_WRITE_TOKEN;
@@ -188,6 +198,43 @@ describe('DELETE /api/data/delete-all', () => {
     const logged = warnings();
     expect(logged).toContain('Public blob cleanup failed (3 URLs)');
     expect(logged).toContain('Private TikTok blob cleanup failed (1 URLs)');
+  });
+
+  it('removes the caller\'s merge logs and dismissals and leaves the other tenant\'s, including a dismissal that names the caller\'s place', async () => {
+    const { client } = require('@/db') as {
+      client: { execute: (query: { sql: string; args: unknown[] }) => Promise<unknown> };
+    };
+    const exec = (sql: string, args: unknown[] = []) => client.execute({ sql, args });
+    await exec('DELETE FROM merge_logs');
+    await exec('DELETE FROM dismissed_duplicates');
+    await exec(
+      `INSERT INTO merge_logs (id, target_id, source_ids, confidence, performed_by, undone)
+       VALUES (?, ?, ?, 0.9, 'user', 0), (?, ?, '[]', 0.9, 'user', 0)`,
+      ['mrg_alice', FIXTURE.alicePlace, JSON.stringify([FIXTURE.bobPlace]), 'mrg_bob', FIXTURE.bobPlace],
+    );
+    await exec(
+      `INSERT INTO dismissed_duplicates (id, user_id, place_id_1, place_id_2, reason)
+       VALUES (?,?,?,?,?), (?,?,?,?,?), (?,?,?,?,?)`,
+      [
+        'dd_alice', ALICE.id, FIXTURE.alicePlace, 'plc_alice_gone', 'alice pair',
+        'dd_alice_orphan', ALICE.id, 'plc_gone_1', 'plc_gone_2', 'orphan',
+        'dd_bob_cross', BOB.id, FIXTURE.alicePlace, FIXTURE.bobPlace, 'bob names alice place',
+      ],
+    );
+
+    const response = await route().DELETE();
+
+    expect(response.status).toBe(200);
+    expect(await readCell('SELECT count(*) FROM merge_logs WHERE id = ?', ['mrg_alice'])).toBe(0);
+    expect(await readCell('SELECT count(*) FROM merge_logs WHERE id = ?', ['mrg_bob'])).toBe(1);
+    expect(await readCell('SELECT source_ids FROM merge_logs WHERE id = ?', ['mrg_bob'])).toBe('[]');
+    expect(await readCell('SELECT count(*) FROM dismissed_duplicates WHERE user_id = ?', [ALICE.id])).toBe(0);
+    expect(await readCell('SELECT reason FROM dismissed_duplicates WHERE id = ?', ['dd_bob_cross'])).toBe('bob names alice place');
+    expect(await readCell('SELECT count(*) FROM places WHERE user_id = ?', [ALICE.id])).toBe(0);
+    expect(await readCell('SELECT count(*) FROM places WHERE id = ?', [FIXTURE.bobPlace])).toBe(1);
+    expect(await readCell('SELECT note FROM places_to_collections WHERE collection_id = ?', [FIXTURE.bobCollection])).toBe(FIXTURE.bobCollectionNote);
+    expect(await readCell('SELECT count(*) FROM places_to_collections WHERE collection_id = ?', [FIXTURE.aliceCollection])).toBe(0);
+    expect(await readCell('SELECT count(*) FROM collections WHERE user_id = ?', [BOB.id])).toBe(1);
   });
 
   it('skips the private batch with a log line when the private store is not configured', async () => {

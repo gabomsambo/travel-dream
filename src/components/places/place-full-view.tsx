@@ -208,9 +208,9 @@ export function PlaceFullView({ initialPlace, onDone }: PlaceFullViewProps) {
   return (
     <div className="min-h-full bg-background -m-3 [contain:inline-size] sm:-m-6">
       {/* Header */}
-      <div className="sticky -top-6 z-50 bg-background border-b">
-        <div className="container max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+      <div className="sticky top-0 z-50 bg-background border-b">
+        <div className="container max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
             <Button
               variant="ghost"
               size="sm"
@@ -219,7 +219,7 @@ export function PlaceFullView({ initialPlace, onDone }: PlaceFullViewProps) {
               <ArrowLeft className="h-4 w-4 mr-2" />
               Back to Library
             </Button>
-            <span className="text-sm text-muted-foreground">
+            <span className="min-w-0 text-sm text-muted-foreground">
               Editing: {formData.name}
             </span>
           </div>

@@ -10,6 +10,7 @@ export type RateLimitTier =
   | 'photo-search'
   | 'photo-resolve'
   | 'tiktok-page'
+  | 'instagram-preview'
   | 'share-link';
 
 /** Auth actions rate-limited in middleware, each with its own buckets. */
@@ -43,6 +44,7 @@ const RATE_LIMIT_TIERS: Record<RateLimitTier, RateLimitConfig> = {
   // photo route has the same shape: one request per image, served by the app.
   'photo-resolve': { requests: 600, window: '1 m', prefix: 'rl:photo-resolve' },
   'tiktok-page': { requests: 30, window: '1 d', prefix: 'rl:tiktok-page' },
+  'instagram-preview': { requests: 30, window: '1 d', prefix: 'rl:instagram-preview' },
   // Saving from the phone share sheet: one request per tap. Applied per IP in
   // middleware (the Shortcut has no session) and per token owner in the route.
   'share-link': { requests: 30, window: '1 m', prefix: 'rl:share-link' },

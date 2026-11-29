@@ -78,6 +78,32 @@ it('keeps fallback guidance visible when the TikTok reader is switched off', asy
   expect(item).toMatchObject({ hasHelpfulContext: true, readerMessage: "Couldn't read TikTok." });
 });
 
+it('shows the Instagram source status and asks for the caption when its reader is unavailable', async () => {
+  const url = 'https://www.instagram.com/reel/C8abcDEFghi/';
+  await execute(
+    `INSERT INTO sources (id,user_id,type,uri,ocr_text,processing_status,meta,created_at,updated_at)
+     VALUES (?,?, 'url', ?, '', 'queued', ?, ?, ?)`,
+    ['src_alice_instagram_off', ALICE.id, url, JSON.stringify({ link: {
+      originalUrl: url,
+      canonicalUrl: url,
+      platform: 'instagram',
+      kind: 'instagram-reel',
+      postId: 'C8abcDEFghi',
+      needsResolution: false,
+      resolution: { status: 'not-needed' },
+      details: {},
+      providers: [{ provider: 'instagram-preview', status: 'empty', reason: 'disabled', fetchedAt: new Date().toISOString() }],
+    } }), new Date().toISOString(), new Date().toISOString()],
+  );
+
+  const rows = await getInboxLinkItems(ALICE.id);
+  expect(rows.find((row) => row.id === 'src_alice_instagram_off')).toMatchObject({
+    platform: 'instagram',
+    kind: 'instagram-reel',
+    readerMessage: "Couldn't read Instagram, paste the caption.",
+  });
+});
+
 it('surfaces the content kind the page reader detected for a carousel post', async () => {
   const url = 'https://www.tiktok.com/@alicecreator/video/7694185850497666335';
   await execute(

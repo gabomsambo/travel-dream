@@ -69,6 +69,7 @@ async function jsonMeta(sourceId: string) {
       captionText?: string;
       kind: string;
       resolution: { status: string };
+      details?: { caption?: string; authorHandle?: string; title?: string };
       tiktokPhotoImport?: {
         status: string;
         requestedAt?: string;
@@ -124,6 +125,39 @@ describe('POST /api/inbox/links', () => {
     expect(await readCell('SELECT type FROM sources WHERE id = ?', [body.sourceId])).toBe('url');
     expect(await readCell('SELECT processing_status FROM sources WHERE id = ?', [body.sourceId])).toBe('queued');
     expect(String(await readCell('SELECT ocr_text FROM sources WHERE id = ?', [body.sourceId]))).toContain('Manteigaria in Lisbon');
+  });
+
+  it('automatically reads and stores Instagram preview details for a pasted link', async () => {
+    (enrichLinkDetails as jest.Mock).mockResolvedValueOnce({
+      details: {
+        caption: 'A pastry stop in Alfama, Lisbon',
+        title: 'Lisbon food spots on Instagram',
+        author: 'Lisbon Bites',
+        authorHandle: 'lisbonbites',
+      },
+      providers: [{
+        provider: 'instagram-preview',
+        status: 'ok',
+        details: { caption: 'A pastry stop in Alfama, Lisbon', authorHandle: 'lisbonbites' },
+        fetchedAt: '2026-11-29T00:00:00.000Z',
+      }],
+    });
+
+    const response = await save('https://www.instagram.com/p/C8abcDEFghi/?igsh=share-token');
+    const body = await response.json() as { sourceId: string; meta: { link: { canonicalUrl: string; postId?: string; details?: { caption?: string; authorHandle?: string } } } };
+    expect(response.status).toBe(201);
+    expect(body.meta.link).toMatchObject({
+      canonicalUrl: 'https://www.instagram.com/p/C8abcDEFghi/',
+      postId: 'C8abcDEFghi',
+      details: { caption: 'A pastry stop in Alfama, Lisbon', authorHandle: 'lisbonbites' },
+    });
+    expect(enrichLinkDetails).toHaveBeenCalledWith(
+      expect.objectContaining({ platform: 'instagram', kind: 'instagram-post', postId: 'C8abcDEFghi' }),
+      undefined,
+      { userId: ALICE.id },
+    );
+    expect(String(await readCell('SELECT ocr_text FROM sources WHERE id = ?', [body.sourceId])))
+      .toContain('A pastry stop in Alfama, Lisbon');
   });
 
   it('returns the existing source for the same canonical post despite tracking params', async () => {

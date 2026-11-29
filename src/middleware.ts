@@ -31,7 +31,8 @@ export default auth(async (req) => {
   if (
     pathname.startsWith('/api/mass-upload/cron') ||
     pathname.startsWith('/api/mass-upload/process') ||
-    pathname === '/api/tiktok/diagnostic'
+    pathname === '/api/tiktok/diagnostic' ||
+    pathname === '/api/instagram/diagnostic'
   ) {
     return NextResponse.next();
   }

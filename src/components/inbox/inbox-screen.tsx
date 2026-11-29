@@ -274,6 +274,7 @@ const LINK_KIND_LABEL: Record<InboxLinkItem['kind'], string> = {
   'tiktok-short': 'TikTok · shared link',
   'instagram-post': 'Instagram · post',
   'instagram-reel': 'Instagram · reel',
+  'instagram-video': 'Instagram · video',
 }
 
 const SHARE_NOTICE: Record<ShareNotice, { text: string; tone: 'ok' | 'warn' }> = {
@@ -315,7 +316,7 @@ function LinkItemsSection({ items, highlightId }: { items: InboxLinkItem[]; high
           const statusLine = reviewPlaces.length > 0
             ? `From ${item.platform === 'tiktok' ? 'TikTok' : 'Instagram'} link · ${reviewPlaces.length} ${reviewPlaces.length === 1 ? 'place' : 'places'} ready to review.`
             : processing
-              ? 'Reading the link and its saved text.'
+              ? item.platform === 'instagram' ? 'Reading Instagram post…' : 'Reading the link and its saved text.'
               : item.processingStatus === 'stalled'
                 ? 'Still trying to read this link. It will retry automatically.'
                 : item.processingStatus === 'failed'

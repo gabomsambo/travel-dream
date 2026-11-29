@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { enrichLinkDetails, isLinkDetails, isLinkProviderResult, mergeLinkDetails, type LinkDetailsProvider } from '@/lib/link-import/details';
 import { createTikTokOEmbedProvider } from '@/lib/link-import/providers/tiktok-oembed';
+import { instagramPreviewProvider } from '@/lib/link-import/providers/instagram-preview';
 import { parseSocialLink } from '@/lib/link-import/url';
 
 function linkFor(url: string) {
@@ -55,6 +56,36 @@ describe('link detail providers', () => {
     expect(provider.supports(linkFor('https://www.instagram.com/p/C8abcDEFghi/'))).toBe(false);
   });
 
+  it('routes Instagram links to the Instagram provider and leaves TikTok routing unchanged', () => {
+    expect(instagramPreviewProvider.supports(linkFor('https://www.instagram.com/p/C8abcDEFghi/'))).toBe(true);
+    expect(instagramPreviewProvider.supports(linkFor('https://www.instagram.com/reel/C8abcDEFghi/'))).toBe(true);
+    expect(instagramPreviewProvider.supports(linkFor('https://www.tiktok.com/@creator/video/7694185850497666335'))).toBe(false);
+    expect(createTikTokOEmbedProvider(jest.fn()).supports(linkFor('https://www.instagram.com/p/C8abcDEFghi/'))).toBe(false);
+  });
+
+  it('selects the matching page reader through the default seam with both readers disabled', async () => {
+    const priorInstagram = process.env.INSTAGRAM_PREVIEW_FETCH_ENABLED;
+    const priorTikTok = process.env.TIKTOK_PAGE_FETCH_ENABLED;
+    process.env.INSTAGRAM_PREVIEW_FETCH_ENABLED = 'false';
+    process.env.TIKTOK_PAGE_FETCH_ENABLED = 'false';
+    try {
+      const instagram = await enrichLinkDetails(linkFor('https://www.instagram.com/p/C8abcDEFghi/'), undefined, { userId: 'alice' });
+      expect(instagram.providers.map((provider) => provider.provider)).toContain('instagram-preview');
+      expect(instagram.providers.map((provider) => provider.provider)).not.toContain('tiktok-page');
+      expect(instagram.providers.find((provider) => provider.provider === 'instagram-preview'))
+        .toMatchObject({ status: 'empty', reason: 'disabled' });
+
+      const tiktok = await enrichLinkDetails(linkFor('https://www.tiktok.com/@creator/photo/7694185850497666335'), undefined, { userId: 'alice' });
+      expect(tiktok.providers.map((provider) => provider.provider)).toContain('tiktok-page');
+      expect(tiktok.providers.map((provider) => provider.provider)).not.toContain('instagram-preview');
+    } finally {
+      if (priorInstagram === undefined) delete process.env.INSTAGRAM_PREVIEW_FETCH_ENABLED;
+      else process.env.INSTAGRAM_PREVIEW_FETCH_ENABLED = priorInstagram;
+      if (priorTikTok === undefined) delete process.env.TIKTOK_PAGE_FETCH_ENABLED;
+      else process.env.TIKTOK_PAGE_FETCH_ENABLED = priorTikTok;
+    }
+  });
+
   it('treats TikTok oEmbed HTTP 400 as no data', async () => {
     const provider = createTikTokOEmbedProvider(jest.fn().mockResolvedValue(new Response(null, { status: 400 })));
     await expect(provider.getDetails(linkFor('https://www.tiktok.com/@creator/video/7694185850497666335')))
@@ -77,6 +108,7 @@ describe('provider result guards', () => {
     ['empty', { empty: true }],
     ['a reason', { reason: 'gone' }],
     ['a transient payload', { transient: { imageRefs: [] } }],
+    ['a preview image', { transient: { previewImageUrl: 'https://scontent.cdninstagram.com/cover.jpg' } }],
   ])('reads a result carrying %s as a result, not as details', (_label, value) => {
     expect(isLinkProviderResult(value)).toBe(true);
     expect(isLinkDetails(value)).toBe(false);

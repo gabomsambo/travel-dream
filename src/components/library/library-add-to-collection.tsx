@@ -300,7 +300,7 @@ export function AddToCollectionDialog({
             onChange={(e) => setNewName(e.target.value)}
             maxLength={200}
             placeholder="New collection name"
-            className="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none"
+            className="h-9 min-w-0 flex-1 bg-transparent text-base md:text-sm outline-none"
           />
           <button type="submit" disabled={!newName.trim() || busy !== null} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-foreground px-4 text-xs font-semibold text-background disabled:opacity-50">
             {busy === "new" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -320,7 +320,7 @@ export function AddToCollectionDialog({
                   onChange={(e) => setQ(e.target.value)}
                   placeholder="Find a collection…"
                   aria-label="Find a collection"
-                  className="h-10 w-full rounded-xl border bg-background pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
+                  className="h-10 w-full rounded-xl border bg-background pl-9 pr-3 text-base md:text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
                 />
               </div>
             )}

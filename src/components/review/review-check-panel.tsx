@@ -410,7 +410,7 @@ function PinCheck({
               onChange={(event) => setOther(event.target.value)}
               aria-label="Search for another place"
               placeholder="Search another"
-              className="h-9 min-w-0 flex-1 rounded-full border bg-background px-3 text-sm text-foreground"
+              className="h-9 min-w-0 flex-1 rounded-full border bg-background px-3 text-base md:text-sm text-foreground"
             />
             <Button type="submit" variant="ghost" size="sm" disabled={pending !== null || other.trim().length < 2}>
               <Search className="mr-1.5 h-3.5 w-3.5" aria-hidden />Search another
@@ -541,7 +541,7 @@ function CityCheck({
             onChange={(event) => setCity(event.target.value)}
             aria-label="City"
             placeholder="City"
-            className="h-9 min-w-0 flex-1 rounded-full border bg-background px-3 text-sm text-foreground"
+            className="h-9 min-w-0 flex-1 rounded-full border bg-background px-3 text-base md:text-sm text-foreground"
           />
           <Button type="submit" variant="outline" size="sm" disabled={pending || city.trim() === ""}>Save city</Button>
         </form>

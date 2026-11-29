@@ -56,7 +56,7 @@ export default function Problem() {
                         transition={{ delay: 0.1 }}
                         className="text-xl text-landing-secondary leading-relaxed"
                     >
-                        Fragmented across apps, lost in chats, and buried in screenshots. <br />
+                        Fragmented across apps, lost in chats, and buried in screenshots. <br className="hidden md:block" />
                         It’s hard to dream when you can’t find the pieces.
                     </motion.p>
                 </div>

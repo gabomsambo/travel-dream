@@ -63,7 +63,7 @@ export function ArchiveViewBar({
             onChange={(e) => onSearch(e.target.value)}
             placeholder="Search name or city"
             aria-label="Search name or city"
-            className="h-9 w-full rounded-full border bg-background pl-9 pr-9 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-9 w-full rounded-full border bg-background pl-9 pr-9 text-base md:text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           {search && (
             <button

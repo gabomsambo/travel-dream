@@ -182,7 +182,7 @@ export function CollectionPlaceItem({
             placeholder="Add a note for this stop..."
             value={note}
             onChange={(e) => onNoteChange(place.id, e.target.value)}
-            className="min-h-[60px] text-sm resize-none"
+            className="min-h-[60px] text-base md:text-sm resize-none"
           />
         </div>
       )}

@@ -23,7 +23,7 @@ export interface LinkDetailsProvider {
 export interface EnrichedLinkDetails {
   details: LinkDetails;
   providers: LinkProviderRecord[];
-  transient?: { imageRefs?: TikTokImageRef[]; previewImageUrl?: string };
+  transient?: { imageRefs?: TikTokImageRef[] };
 }
 
 const DEFAULT_PROVIDERS: LinkDetailsProvider[] = [
@@ -83,7 +83,7 @@ export async function enrichLinkDetails(
       const output = await provider.getDetails(link, context);
       const details = asDetails(output);
       const providerResult = isLinkProviderResult(output) ? output : undefined;
-      if (providerResult?.transient?.imageRefs || providerResult?.transient?.previewImageUrl) {
+      if (providerResult?.transient?.imageRefs) {
         transient = providerResult.transient;
       }
       records.push({

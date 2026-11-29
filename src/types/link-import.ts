@@ -70,7 +70,7 @@ export interface LinkProviderResult {
   empty?: boolean;
   reason?: LinkProviderReason;
   /** In-memory only. `details` and provider history remain safe to persist. */
-  transient?: { imageRefs?: TikTokImageRef[]; previewImageUrl?: string };
+  transient?: { imageRefs?: TikTokImageRef[] };
 }
 
 export interface LinkProviderContext {

@@ -108,7 +108,6 @@ describe('provider result guards', () => {
     ['empty', { empty: true }],
     ['a reason', { reason: 'gone' }],
     ['a transient payload', { transient: { imageRefs: [] } }],
-    ['a preview image', { transient: { previewImageUrl: 'https://scontent.cdninstagram.com/cover.jpg' } }],
   ])('reads a result carrying %s as a result, not as details', (_label, value) => {
     expect(isLinkProviderResult(value)).toBe(true);
     expect(isLinkDetails(value)).toBe(false);

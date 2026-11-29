@@ -28,7 +28,6 @@ const LOGIN_DESCRIPTION = /create\s+an\s+account\s+or\s+log\s*in\s+to\s+instagra
 const LOGIN_PATH = /^\/accounts/i;
 const CHALLENGE_PATH = /^\/challenge/i;
 const CONTENT_HOSTS = new Set(['www.instagram.com', 'instagram.com']);
-const IMAGE_HOST_SUFFIX = '.cdninstagram.com';
 const USER_AGENT = 'TravelDreamLinkPreview/1.0 (+https://tabidreams.com)';
 const REQUEST_HEADERS = {
   'user-agent': USER_AGENT,
@@ -68,7 +67,7 @@ interface ProviderDeps {
 }
 
 type ParseOutcome =
-  | { ok: true; details: LinkDetails; previewImageUrl?: string }
+  | { ok: true; details: LinkDetails }
   | { ok: false; reason: 'blocked' | 'format_changed'; wall: 'login' | 'challenge' | null };
 
 function defaultSleep(ms: number): Promise<void> {
@@ -281,12 +280,8 @@ function metadataFromHtml(body: string): InstagramPreviewMetadata | null {
     const field: Record<string, string> = {
       'og:title': 'ogTitle',
       'og:description': 'ogDescription',
-      'og:image': 'ogImage',
-      'og:url': 'ogUrl',
-      'og:type': 'ogType',
       'twitter:title': 'twitterTitle',
       'twitter:description': 'twitterDescription',
-      'twitter:image': 'twitterImage',
       description: 'description',
     };
     if (field[key] && !raw[field[key]]) raw[field[key]] = value;
@@ -307,20 +302,6 @@ function visiblePageText(body: string): string {
     .replace(/<meta\b[^>]*>/gi, ' ')
     .replace(/<title\b[^>]*>[\s\S]*?<\/title>/gi, ' ')
     .replace(/<[^>]+>/g, ' '));
-}
-
-function validInstagramImageUrl(raw: string | undefined): string | undefined {
-  if (!raw) return undefined;
-  try {
-    const url = new URL(raw);
-    if (
-      url.protocol !== 'https:' || !url.hostname.toLowerCase().endsWith(IMAGE_HOST_SUFFIX) ||
-      url.username || url.password || url.port
-    ) return undefined;
-    return url.toString();
-  } catch {
-    return undefined;
-  }
 }
 
 function authorHandleFrom(metadata: InstagramPreviewMetadata): string | undefined {
@@ -383,8 +364,7 @@ function parsePreview(body: string): ParseOutcome {
           : null;
     return { ok: false, reason: wall ? 'blocked' : 'format_changed', wall };
   }
-  const previewImageUrl = validInstagramImageUrl(metadata.ogImage ?? metadata.twitterImage);
-  return { ok: true, details, ...(previewImageUrl ? { previewImageUrl } : {}) };
+  return { ok: true, details };
 }
 
 async function cacheNegative(
@@ -496,10 +476,7 @@ export function createInstagramPreviewProvider(deps: ProviderDeps = {}): LinkDet
           }
           await guardrails.clearBreaker();
           await guardrails.setCache(link.postId!, { details: parsed.details }, INSTAGRAM_PREVIEW_CACHE_TTLS.positive);
-          return {
-            details: parsed.details,
-            ...(parsed.previewImageUrl ? { transient: { previewImageUrl: parsed.previewImageUrl } } : {}),
-          };
+          return { details: parsed.details };
         }
         if ((outcome.kind === 'http' && outcome.status >= 500) || outcome.kind === 'network-error') {
           attempt += 1;
@@ -652,6 +629,10 @@ export async function inspectInstagramPreview(
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       headers: REQUEST_HEADERS,
     });
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('location') ?? '';
+      return { status: response.status, loginWall: /\/(?:accounts\/login|challenge)\b/i.test(location), parsed: false };
+    }
     if (!response.ok) {
       let body = '';
       try {
@@ -664,10 +645,6 @@ export async function inspectInstagramPreview(
       const loginWall = response.status === 401 ||
         LOGIN_TEXT_MARKER.test(pageText) || CHALLENGE_TEXT_MARKER.test(pageText);
       return { status: response.status, loginWall, parsed: false };
-    }
-    if (response.status >= 300 && response.status < 400) {
-      const location = response.headers.get('location') ?? '';
-      return { status: response.status, loginWall: /\/(?:accounts\/login|challenge)\b/i.test(location), parsed: false };
     }
     const body = await readBoundedBody(response);
     if (body === 'too-large') return { status: response.status, loginWall: false, parsed: false };

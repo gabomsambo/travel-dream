@@ -4,12 +4,8 @@ import { z } from 'zod';
 export const InstagramPreviewMetadataSchema = z.object({
   ogTitle: z.string().optional(),
   ogDescription: z.string().optional(),
-  ogImage: z.string().optional(),
-  ogUrl: z.string().optional(),
-  ogType: z.string().optional(),
   twitterTitle: z.string().optional(),
   twitterDescription: z.string().optional(),
-  twitterImage: z.string().optional(),
   description: z.string().optional(),
 }).passthrough();
 

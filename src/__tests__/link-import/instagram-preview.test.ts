@@ -100,29 +100,26 @@ describe('Instagram preview provider', () => {
       title: 'Lisbon food spots on Instagram: "Try the custard tart in Alfama."',
       author: 'Lisbon Bites',
       authorHandle: 'lisbonbites',
-    }, 'preview-post.jpg'],
+    }],
     ['reel.html', 'REELfixture1', {
       caption: '851 likes, 9 comments - coastwalks on April 2, 2026: "A quiet trail above the sea near Sintra."',
       title: 'Sintra coast walk on Instagram: "A quiet trail above the sea."',
       author: 'Coast Walks',
       authorHandle: 'coastwalks',
-    }, 'preview-reel.jpg'],
+    }],
     ['carousel.html', 'CAROUSELfixture1', {
       caption: '3,101 likes, 47 comments - cityframes on March 8, 2026: "Six corners to save for later: Casa Batlló, Park Güell, and more. #barcelona".',
       title: 'Barcelona architecture guide on Instagram: "Six corners to save for later."',
       author: 'City Frames',
       authorHandle: 'cityframes',
-    }, 'carousel-cover.jpg'],
-  ])('parses %s into stable extraction details and a transient preview image', async (fixture, postId, expected, image) => {
+    }],
+  ])('parses %s into stable extraction details without persisting image URLs', async (fixture, postId, expected) => {
     const fetcher = jest.fn(async () => response(html(fixture)));
     const { provider, guardrails, cache } = setup(fetcher);
     const route = fixture === 'reel.html' ? 'reel' : 'p';
     const result = await provider.getDetails(link(`https://www.instagram.com/${route}/${postId}/`), { userId: 'alice' });
 
-    expect(result).toEqual({
-      details: expected,
-      transient: { previewImageUrl: expect.stringContaining(image) },
-    });
+    expect(result).toEqual({ details: expected });
     const [url, init] = fetcher.mock.calls[0] as unknown as [URL, RequestInit];
     expect(String(url)).toBe(`https://www.instagram.com/${route}/${postId}/`);
     expect(init.redirect).toBe('manual');
@@ -130,24 +127,22 @@ describe('Instagram preview provider', () => {
     expect(init.headers).not.toHaveProperty('cookie');
     expect(guardrails.setCache).toHaveBeenCalledWith(postId, { details: expected }, INSTAGRAM_PREVIEW_CACHE_TTLS.positive);
     expect(JSON.stringify(cache.get(postId))).not.toContain('cdninstagram.com');
-    expect(JSON.stringify(result)).toContain('cdninstagram.com');
   });
 
   it('maps creator, handle, caption and title from the Open Graph fixture', async () => {
     const fetcher = jest.fn(async () => response(html('post.html')));
     const { provider } = setup(fetcher);
-    await expect(provider.getDetails(link(), { userId: 'alice' })).resolves.toMatchObject({
+    await expect(provider.getDetails(link(), { userId: 'alice' })).resolves.toEqual({
       details: {
         caption: expect.stringContaining('Try the custard tart in Alfama'),
         title: expect.stringContaining('Lisbon food spots'),
         author: 'Lisbon Bites',
         authorHandle: 'lisbonbites',
       },
-      transient: { previewImageUrl: expect.stringContaining('preview-post.jpg') },
     });
   });
 
-  it('uses the shortcode cache and never stores the signed preview-image URL', async () => {
+  it('uses the shortcode cache across users', async () => {
     const fetcher = jest.fn(async () => response(html('post.html')));
     const { provider, cache } = setup(fetcher);
     await provider.getDetails(link(), { userId: 'alice' });
@@ -277,6 +272,20 @@ describe('Instagram diagnostic inspection', () => {
     await expect(inspectInstagramPreview('https://example.com/p/POSTfixture1/', fetcher))
       .resolves.toEqual({ status: null, loginWall: false, parsed: false });
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('flags the login and challenge redirects without reading a body', async () => {
+    const loginFetcher = jest.fn(async () => response(null, 302, { location: '/accounts/login/?next=%2Fp%2FPOSTfixture1%2F' }));
+    await expect(inspectInstagramPreview('https://www.instagram.com/p/POSTfixture1/', loginFetcher))
+      .resolves.toEqual({ status: 302, loginWall: true, parsed: false });
+
+    const challengeFetcher = jest.fn(async () => response(null, 302, { location: 'https://www.instagram.com/challenge/?next=%2F' }));
+    await expect(inspectInstagramPreview('https://www.instagram.com/p/POSTfixture1/', challengeFetcher))
+      .resolves.toEqual({ status: 302, loginWall: true, parsed: false });
+
+    const postRedirect = jest.fn(async () => response(null, 301, { location: 'https://www.instagram.com/p/POSTfixture2/' }));
+    await expect(inspectInstagramPreview('https://www.instagram.com/p/POSTfixture1/', postRedirect))
+      .resolves.toEqual({ status: 301, loginWall: false, parsed: false });
   });
 });
 

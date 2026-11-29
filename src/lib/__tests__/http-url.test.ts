@@ -25,6 +25,10 @@ describe('httpUrlSchema', () => {
   it('rejects URLs longer than the input cap', () => {
     expect(httpUrlSchema.safeParse(`https://example.com/${'a'.repeat(2048)}`).success).toBe(false);
   });
+
+  it('rejects a URL whose normalized href exceeds the input cap', () => {
+    expect(httpUrlSchema.safeParse(`https://example.com/${'a '.repeat(1000)}`).success).toBe(false);
+  });
 });
 
 describe('websiteUrlSchema', () => {
@@ -43,6 +47,10 @@ describe('websiteUrlSchema', () => {
     expect(websiteUrlSchema.safeParse(`javascript:alert(1)${' '.repeat(9000)}`).success).toBe(false);
     expect(websiteUrlSchema.safeParse(`ftp://example.com/${' '.repeat(9000)}`).success).toBe(false);
     expect(websiteUrlSchema.safeParse('https://example.com/'.padEnd(9000, ' ')).success).toBe(false);
+  });
+
+  it('rejects a website whose normalized href exceeds the cap', () => {
+    expect(websiteUrlSchema.safeParse(`https://example.com/${'a '.repeat(4000)}`).success).toBe(false);
   });
 
   it('canonicalizes a bare host and nulls a non-http scheme', () => {
@@ -68,5 +76,9 @@ describe('importWebsiteUrlSchema', () => {
   it('rejects an explicit non-http scheme', () => {
     expect(importWebsiteUrlSchema.safeParse('javascript:alert(1)').success).toBe(false);
     expect(importWebsiteUrlSchema.safeParse('ftp://example.com/file').success).toBe(false);
+  });
+
+  it('rejects a website whose normalized href exceeds the cap', () => {
+    expect(importWebsiteUrlSchema.safeParse(`https://example.com/${'a '.repeat(4000)}`).success).toBe(false);
   });
 });

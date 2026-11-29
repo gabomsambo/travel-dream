@@ -1,8 +1,12 @@
-import { httpUrlSchema } from '../http-url';
+import { httpUrlSchema, websiteUrlSchema } from '../http-url';
 
 describe('httpUrlSchema', () => {
   it.each(['http://example.com/a', 'https://example.com/a'])('accepts %s', (url) => {
     expect(httpUrlSchema.safeParse(url).success).toBe(true);
+  });
+
+  it('reads a schemeless host as https', () => {
+    expect(httpUrlSchema.parse('cafe.example')).toBe('https://cafe.example/');
   });
 
   it.each(['javascript:alert(1)', 'data:text/html,hi', 'ftp://example.com', 'not a URL'])('rejects %s', (url) => {
@@ -11,5 +15,17 @@ describe('httpUrlSchema', () => {
 
   it('rejects URLs longer than the input cap', () => {
     expect(httpUrlSchema.safeParse(`https://example.com/${'a'.repeat(2048)}`).success).toBe(false);
+  });
+});
+
+describe('websiteUrlSchema', () => {
+  it('keeps a valid http(s) website longer than the input cap', () => {
+    const long = `https://example.com/${'a'.repeat(3000)}`;
+    expect(websiteUrlSchema.parse(long)).toBe(long);
+  });
+
+  it('canonicalizes a bare host and nulls a non-http scheme', () => {
+    expect(websiteUrlSchema.parse('cafe.example')).toBe('https://cafe.example/');
+    expect(websiteUrlSchema.parse('javascript:alert(1)')).toBeNull();
   });
 });

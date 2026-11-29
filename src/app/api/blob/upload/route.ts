@@ -46,7 +46,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     }
     if (error instanceof SpendLimitError) {
       return NextResponse.json(
-        { error: 'Request failed' },
+        { error: error.message },
         { status: error.code === 'limit' ? 429 : 503 },
       );
     }

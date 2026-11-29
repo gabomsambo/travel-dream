@@ -5,7 +5,7 @@ import { getPlaceWithRelations } from '@/lib/db-queries';
 import { updatePlace, deletePlace } from '@/lib/db-mutations';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { PLACE_KINDS } from '@/types/database';
-import { httpUrlSchema } from '@/lib/http-url';
+import { websiteUrlSchema } from '@/lib/http-url';
 
 const emptyStringToNull = (maxLength?: number) => z.preprocess(
   (val) => val === '' ? null : val,
@@ -20,39 +20,39 @@ const emailOrEmpty = z.preprocess(
 );
 
 const PlaceUpdateSchema = z.object({
-  name: z.string().max(500).min(1).max(200).optional(),
+  name: z.string().min(1).max(200).optional(),
   kind: z.enum(PLACE_KINDS).optional(),
   description: emptyStringToNull(1000),
   city: emptyStringToNull(100),
   country: emptyStringToNull(100),
   admin: emptyStringToNull(100),
   address: emptyStringToNull(500),
-  tags: z.array(z.string().max(100)).max(100).optional(),
-  vibes: z.array(z.string().max(100)).max(100).optional(),
+  tags: z.array(z.string().max(2048)).max(2048).optional(),
+  vibes: z.array(z.string().max(2048)).max(2048).optional(),
   price_level: emptyStringToNull(50),
   best_time: emptyStringToNull(100),
-  activities: z.array(z.string().max(100)).max(100).optional(),
-  cuisine: z.array(z.string().max(100)).max(100).optional(),
-  amenities: z.array(z.string().max(100)).max(100).optional(),
+  activities: z.array(z.string().max(2048)).max(2048).optional(),
+  cuisine: z.array(z.string().max(2048)).max(2048).optional(),
+  amenities: z.array(z.string().max(2048)).max(2048).optional(),
   notes: emptyStringToNull(2000),
   ratingSelf: z.number().min(0).max(5).nullable().optional(),
   status: z.enum(['inbox', 'library', 'archived']).optional(),
 
   // Enhanced fields
-  website: z.preprocess((val) => val === '' ? null : val, httpUrlSchema.nullable().optional()),
+  website: websiteUrlSchema,
   phone: emptyStringToNull(50),
   email: emailOrEmpty,
-  hours: z.record(z.string().max(500)).nullable().optional(),
+  hours: z.record(z.string().max(2048)).nullable().optional(),
   visitStatus: z.enum(['not_visited', 'visited', 'planned']).optional(),
   priority: z.number().min(0).max(5).optional(),
   lastVisited: emptyStringToNull(),
   plannedVisit: emptyStringToNull(),
   recommendedBy: emptyStringToNull(200),
-  companions: z.array(z.string().max(100)).max(100).optional(),
+  companions: z.array(z.string().max(2048)).max(2048).optional(),
   practicalInfo: emptyStringToNull(1000),
 
   // Additional missing fields
-  altNames: z.array(z.string().max(200)).max(100).optional(),
+  altNames: z.array(z.string().max(2048)).max(2048).optional(),
   coords: z.object({
     lat: z.number(),
     lon: z.number(),

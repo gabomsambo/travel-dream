@@ -97,7 +97,7 @@ describe('upload sheet dismiss', () => {
     expect(screen.getByText(/long-press a photo post/i)).toBeInTheDocument()
     await waitFor(() => expect(registerBodies).toHaveLength(1))
     expect(uploadMock).toHaveBeenCalledWith(
-      expect.stringMatching(/^screenshots\/ses_webp\/.*\.webp$/),
+      expect.stringMatching(/^u\/a{64}\/screenshots\/ses_webp\/.*\.webp$/),
       webp,
       expect.anything(),
     )

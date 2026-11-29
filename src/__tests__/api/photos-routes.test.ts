@@ -12,6 +12,16 @@ jest.mock('@/lib/auth-helpers', () => ({
   isAuthError: jest.fn((err: unknown) => err instanceof Error && err.message === 'Unauthorized'),
 }));
 
+jest.mock('@/lib/spend-guard', () => {
+  class SpendLimitError extends Error {
+    constructor(readonly code: 'limit' | 'unavailable', provider: string) {
+      super(`spend ${code}: ${provider}`);
+      this.name = 'SpendLimitError';
+    }
+  }
+  return { reserveSpend: jest.fn(), SpendLimitError };
+});
+
 jest.mock('@/lib/photo-sources', () => {
   class ConfigError extends Error {
     constructor(public missingEnv: string) {
@@ -44,6 +54,7 @@ import { GET as resolveGET } from '@/app/api/photos/resolve/[attachmentId]/route
 import { db } from '@/db';
 import { requireAuthForApi } from '@/lib/auth-helpers';
 import { getAdapter, ConfigError } from '@/lib/photo-sources';
+import { SpendLimitError } from '@/lib/spend-guard';
 import { resolveGooglePhoto } from '@/lib/photo-sources/google-resolver';
 import type { NextRequest } from 'next/server';
 import { mockSelect, whereMentions } from '../helpers/authz-helpers';
@@ -94,6 +105,18 @@ describe('GET /api/photos/search', () => {
     expect(res.status).toBe(503);
     const body = await res.json();
     expect(body.missingEnv).toBe('PEXELS_API_KEY');
+  });
+
+  it('returns the spend-limit copy instead of a generic failure', async () => {
+    const limit = new SpendLimitError('limit', 'places-search');
+    mockGetAdapter.mockReturnValueOnce({
+      source: 'google_places',
+      search: jest.fn().mockRejectedValue(limit),
+    });
+    const res = await searchGET(makeSearchReq('source=wikimedia&q=x&placeId=plc_1'));
+    expect(res.status).toBe(429);
+    const body = await res.json();
+    expect(body.error).toBe(limit.message);
   });
 
   it('returns 200 with items[] on happy wikimedia path', async () => {
@@ -161,5 +184,17 @@ describe('GET /api/photos/resolve/[attachmentId]', () => {
     expect(res.headers.get('Location')).toBe('https://lh3.googleusercontent.com/abc');
     expect(res.headers.get('Cache-Control')).toContain('private');
     expect(whereMentions(lookup.conditions[0], fakeUser.id)).toBe(true);
+  });
+
+  it('returns the spend-limit copy instead of a generic failure', async () => {
+    const limit = new SpendLimitError('limit', 'places-photo');
+    const lookup = mockSelect([{ id: 'att_x', source: 'google_places', sourceId: 'places/p/photos/r' }]);
+    mockDb.select.mockReturnValueOnce(lookup.chain);
+    mockResolveUri.mockRejectedValueOnce(limit);
+
+    const res = await resolveGET(makeResolveReq(), { params: Promise.resolve({ attachmentId: 'att_x' }) });
+    expect(res.status).toBe(429);
+    const body = await res.json();
+    expect(body.error).toBe(limit.message);
   });
 });

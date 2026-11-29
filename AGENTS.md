@@ -296,9 +296,10 @@ collection cover is left in place
 Only `sources.type === 'screenshot'` URIs are image bytes — never treat a `url` source's `uri` as
 an attachment, Review screenshot, or cover (`createPlacesFromPipeline` in `src/lib/db-mutations.ts`,
 `screenshotUri` in `src/lib/review-queue.ts`).
-Cancel and closed-session register delete through `releaseBlobIfUnreferencedByAnyTenant` with the
-same exclusions: an unreferenced upload of the caller's own is still removed, and a URL still stored
-on any tenant's source, attachment, or collection cover is left in place.
+Cancel and closed-session register delete through `releaseBlobsIfUnreferencedByAnyTenant` /
+`releaseBlobIfUnreferencedByAnyTenant` with the same exclusions: an unreferenced upload of the
+caller's own is still removed, and a URL still stored on any tenant's source, attachment, or
+collection cover is left in place.
 
 Pre-Blob rows whose `uri` is a `/uploads/...` path are deliberately not migrated; those files never
 existed on Vercel, so treat such rows as broken-image leftovers rather than something to clean up.

@@ -19,9 +19,11 @@ const VERCEL_BLOB_PUBLIC_HOST_SUFFIX = '.public.blob.vercel-storage.com';
 const VERCEL_BLOB_PRIVATE_HOST_SUFFIX = '.private.blob.vercel-storage.com';
 
 /**
- * Optional comma-separated override for the configured store host, e.g.
- * `BLOB_ALLOWED_HOSTS=my-store.public.blob.vercel-storage.com`.
- * Read per call so tests and previews can vary it.
+ * Exact store hostnames accepted, read from the comma-separated
+ * `BLOB_ALLOWED_HOSTS` (e.g. `my-store.public.blob.vercel-storage.com`).
+ * Production admits only those exact hosts; non-production also accepts any
+ * host under the Vercel Blob suffix. Read per call so tests and previews can
+ * vary it.
  */
 function configuredBlobHosts(): Set<string> {
   return new Set(

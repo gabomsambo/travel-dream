@@ -62,11 +62,19 @@ export const httpUrlSchema = z
  * http(s) URL becomes null, and an explicit non-http scheme is left null so an
  * old value never rejects an unrelated save. Over-long input still fails.
  */
-export const websiteUrlSchema = z.preprocess((value) => {
-  if (value === undefined || value === null) return value;
-  if (typeof value !== 'string') return null;
-  return normalizeHttpUrl(value);
-}, z.string().max(MAX_WEBSITE_LENGTH).nullable().optional());
+export const websiteUrlSchema = z.preprocess(
+  (value) => {
+    if (value === undefined || value === null) return value;
+    if (typeof value !== 'string') return null;
+    return value;
+  },
+  z
+    .string()
+    .max(MAX_WEBSITE_LENGTH)
+    .nullable()
+    .optional()
+    .transform((value) => (typeof value === 'string' ? normalizeHttpUrl(value) : value)),
+);
 
 /**
  * A website cell from a spreadsheet import. Bare hosts become https and

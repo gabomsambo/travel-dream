@@ -38,9 +38,20 @@ describe('websiteUrlSchema', () => {
     expect(websiteUrlSchema.safeParse(tooLong).success).toBe(false);
   });
 
+  it('rejects raw input over the cap before normalization', () => {
+    expect(websiteUrlSchema.safeParse('a'.repeat(9000)).success).toBe(false);
+    expect(websiteUrlSchema.safeParse(`javascript:alert(1)${' '.repeat(9000)}`).success).toBe(false);
+    expect(websiteUrlSchema.safeParse(`ftp://example.com/${' '.repeat(9000)}`).success).toBe(false);
+    expect(websiteUrlSchema.safeParse('https://example.com/'.padEnd(9000, ' ')).success).toBe(false);
+  });
+
   it('canonicalizes a bare host and nulls a non-http scheme', () => {
     expect(websiteUrlSchema.parse('cafe.example')).toBe('https://cafe.example/');
     expect(websiteUrlSchema.parse('javascript:alert(1)')).toBeNull();
+  });
+
+  it('trims surrounding whitespace from a valid URL under the cap', () => {
+    expect(websiteUrlSchema.parse('  https://example.com/  ')).toBe('https://example.com/');
   });
 });
 

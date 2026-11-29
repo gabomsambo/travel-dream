@@ -142,15 +142,6 @@
   scrollbar-width: none;
 }
 
-/* Keep focused controls at Safari's no-zoom text size on phone-width screens. */
-@media (max-width: 767px) {
-  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]),
-  textarea,
-  select {
-    font-size: 16px;
-  }
-}
-
 /*
  * Sonner toasts — compact top-right notifications. Semantic tokens keep classic
  * and tropical (via data-theme on html/shell) in sync with the rest of the app.

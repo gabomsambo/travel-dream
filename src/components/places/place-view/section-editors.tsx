@@ -13,8 +13,8 @@ import type { Reservation } from "@/types/database"
 import { SECTION_LABELS, useSectionEdit, type SectionEditApi, type SectionId } from "./section-edit"
 
 const LABEL = "text-xs font-medium text-muted-foreground"
-const INPUT = "mt-1 flex h-10 w-full rounded-xl border border-input bg-background px-3.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-const AREA = "mt-1 min-h-[84px] w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm leading-6 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+const INPUT = "mt-1 flex h-10 w-full rounded-xl border border-input bg-background px-3.5 text-base md:text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+const AREA = "mt-1 min-h-[84px] w-full rounded-xl border border-input bg-background px-3.5 py-2.5 text-base md:text-sm leading-6 outline-none focus-visible:ring-2 focus-visible:ring-ring"
 
 function Field({
   label,
@@ -35,10 +35,10 @@ function Field({
   // Postcard edit keeps values looking like values until the field is focused.
   const quiet = Boolean(useSectionEdit()?.editingAll)
   const inputClass = quiet
-    ? "mt-1 flex h-10 w-full rounded-xl border border-transparent bg-transparent px-1 text-sm outline-none focus:border-input focus:bg-background focus:px-3.5 focus-visible:ring-2 focus-visible:ring-ring"
+    ? "mt-1 flex h-10 w-full rounded-xl border border-transparent bg-transparent px-1 text-base md:text-sm outline-none focus:border-input focus:bg-background focus:px-3.5 focus-visible:ring-2 focus-visible:ring-ring"
     : INPUT
   const areaClass = quiet
-    ? "mt-1 min-h-[84px] w-full rounded-xl border border-transparent bg-transparent px-1 py-1 text-sm leading-6 outline-none focus:border-input focus:bg-background focus:px-3.5 focus-visible:ring-2 focus-visible:ring-ring"
+    ? "mt-1 min-h-[84px] w-full rounded-xl border border-transparent bg-transparent px-1 py-1 text-base md:text-sm leading-6 outline-none focus:border-input focus:bg-background focus:px-3.5 focus-visible:ring-2 focus-visible:ring-ring"
     : AREA
   return (
     <label htmlFor={id} className="block min-w-0">
@@ -91,7 +91,7 @@ function TagField({
           value={draft}
           placeholder={placeholder}
           aria-label={label}
-          className="min-w-[8rem] flex-1 bg-transparent px-1 text-xs outline-none"
+          className="min-w-[8rem] flex-1 bg-transparent px-1 text-base md:text-xs outline-none"
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === ",") {

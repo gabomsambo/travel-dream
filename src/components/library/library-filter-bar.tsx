@@ -96,7 +96,7 @@ function FacetList({
             placeholder={`Find a ${label.toLowerCase()}…`}
             aria-label={`Find a ${label.toLowerCase()}`}
             autoFocus={autoFocus}
-            className="h-9 w-full rounded-lg border bg-background pl-8 pr-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
+            className="h-9 w-full rounded-lg border bg-background pl-8 pr-2 text-base md:text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
           />
         </div>
       )}

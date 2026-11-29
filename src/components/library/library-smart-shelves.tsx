@@ -52,7 +52,7 @@ function ViewNameForm({ initial, submitLabel, onSubmit, onCancel }: { initial: s
         maxLength={60}
         autoFocus
         onFocus={(e) => e.currentTarget.select()}
-        className="h-10 w-full rounded-lg border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="h-10 w-full rounded-lg border bg-background px-3 text-base md:text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} className="h-8 rounded-full px-3 text-xs font-medium text-muted-foreground hover:text-foreground">

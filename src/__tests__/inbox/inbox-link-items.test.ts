@@ -104,6 +104,63 @@ it('shows the Instagram source status and asks for the caption when its reader i
   });
 });
 
+it.each(['transient', 'throttled', 'safety_unavailable'])(
+  'hides the Instagram failure line while a %s read is still deferred',
+  async (reason) => {
+    const url = 'https://www.instagram.com/reel/C8abcDEFghi/';
+    const id = `src_alice_instagram_${reason}`;
+    const now = new Date().toISOString();
+    await execute(
+      `INSERT INTO sources (id,user_id,type,uri,ocr_text,processing_status,meta,created_at,updated_at)
+       VALUES (?,?, 'url', ?, '', 'queued', ?, ?, ?)`,
+      [id, ALICE.id, url, JSON.stringify({ link: {
+        originalUrl: url,
+        canonicalUrl: url,
+        platform: 'instagram',
+        kind: 'instagram-reel',
+        postId: 'C8abcDEFghi',
+        needsResolution: false,
+        resolution: { status: 'not-needed' },
+        details: {},
+        providers: [{ provider: 'instagram-preview', status: 'empty', reason, fetchedAt: now }],
+      } }), now, now],
+    );
+
+    const rows = await getInboxLinkItems(ALICE.id);
+    expect(rows.find((row) => row.id === id)).toMatchObject({
+      platform: 'instagram',
+      processingStatus: 'queued',
+      readerMessage: null,
+    });
+  },
+);
+
+it('says an Instagram post is no longer available instead of asking for its caption', async () => {
+  const url = 'https://www.instagram.com/reel/C8abcDEFghi/';
+  const now = new Date().toISOString();
+  await execute(
+    `INSERT INTO sources (id,user_id,type,uri,ocr_text,processing_status,meta,created_at,updated_at)
+     VALUES (?,?, 'url', ?, '', 'completed', ?, ?, ?)`,
+    ['src_alice_instagram_gone', ALICE.id, url, JSON.stringify({ link: {
+      originalUrl: url,
+      canonicalUrl: url,
+      platform: 'instagram',
+      kind: 'instagram-reel',
+      postId: 'C8abcDEFghi',
+      needsResolution: false,
+      resolution: { status: 'not-needed' },
+      details: {},
+      providers: [{ provider: 'instagram-preview', status: 'empty', reason: 'gone', fetchedAt: now }],
+    } }), now, now],
+  );
+
+  const rows = await getInboxLinkItems(ALICE.id);
+  expect(rows.find((row) => row.id === 'src_alice_instagram_gone')).toMatchObject({
+    platform: 'instagram',
+    readerMessage: "Couldn't read Instagram because the post is no longer available.",
+  });
+});
+
 it('asks for the caption when an Instagram share link could not reach its post', async () => {
   const url = 'https://www.instagram.com/share/reel/BAMyqDSZOKl/';
   await execute(

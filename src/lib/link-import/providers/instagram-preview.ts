@@ -380,7 +380,7 @@ function parsePreview(body: string): ParseOutcome {
   const title = rawTitle && !isGenericInstagramName(rawTitle) ? rawTitle : undefined;
   let caption: string | undefined;
   let hasLoginDescription = false;
-  for (const candidate of [metadata.ogDescription, metadata.description, metadata.twitterDescription]) {
+  for (const candidate of [metadata.ogDescription, metadata.twitterDescription]) {
     const value = nonEmpty(candidate, 8_000);
     if (!value) continue;
     if (LOGIN_DESCRIPTION.test(value)) {
@@ -390,6 +390,8 @@ function parsePreview(body: string): ParseOutcome {
     caption = value;
     break;
   }
+  const description = nonEmpty(metadata.description, 8_000);
+  if (description && LOGIN_DESCRIPTION.test(description)) hasLoginDescription = true;
   const author = authorNameFrom(metadata);
   const authorHandle = authorHandleFrom(metadata);
   const details: LinkDetails = {
@@ -398,6 +400,7 @@ function parsePreview(body: string): ParseOutcome {
     ...(author ? { author } : {}),
     ...(authorHandle ? { authorHandle } : {}),
   };
+  if (Object.keys(details).length > 0) return { ok: true, details };
   const pageText = visiblePageText(body);
   const wall: 'login' | 'challenge' | null =
     CHALLENGE_TEXT_MARKER.test(pageText)
@@ -405,9 +408,7 @@ function parsePreview(body: string): ParseOutcome {
       : loginTitle || hasLoginDescription || LOGIN_TEXT_MARKER.test(pageText)
         ? 'login'
         : null;
-  if (wall) return { ok: false, reason: 'blocked', wall };
-  if (Object.keys(details).length === 0) return { ok: false, reason: 'format_changed', wall: null };
-  return { ok: true, details };
+  return { ok: false, reason: wall ? 'blocked' : 'format_changed', wall };
 }
 
 async function cacheNegative(
@@ -519,10 +520,7 @@ export function createInstagramPreviewProvider(deps: ProviderDeps = {}): LinkDet
         if (outcome.kind === 'body' && outcome.status >= 200 && outcome.status < 300) {
           const parsed = parsePreview(outcome.body);
           if (!parsed.ok) {
-            if (parsed.wall === 'challenge') {
-              await guardrails.openBreaker();
-              await cacheNegative(guardrails, link.postId!, parsed.reason, INSTAGRAM_PREVIEW_CACHE_TTLS.transient);
-            } else if (parsed.wall === 'login') {
+            if (parsed.wall) {
               await recordLoginWall(guardrails, link.postId!);
             } else {
               await cacheNegative(guardrails, link.postId!, parsed.reason, INSTAGRAM_PREVIEW_CACHE_TTLS.transient);

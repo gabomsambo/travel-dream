@@ -236,15 +236,33 @@ describe('Instagram preview provider', () => {
     },
   );
 
-  it('never positive-caches a login wall that also carried post preview metadata', async () => {
+  it('treats a page with parsed details as a success even when its body says to log in', async () => {
     const { provider, guardrails, cache } = setup(jest.fn(async () => response(html('login-with-preview.html'))));
+    await expect(provider.getDetails(link(), { userId: 'alice' })).resolves.toMatchObject({
+      details: expect.objectContaining({ authorHandle: 'lisbonbites' }),
+    });
+    expect(guardrails.openBreaker).not.toHaveBeenCalled();
+    expect(guardrails.recordLoginWall).not.toHaveBeenCalled();
+    expect(cache.get('POSTfixture1')).toEqual({
+      details: expect.objectContaining({ authorHandle: 'lisbonbites' }),
+    });
+  });
+
+  it('treats a page with parsed details as a success even when its body has challenge wording', async () => {
+    const { provider, guardrails } = setup(jest.fn(async () => response(html('post-with-challenge-text.html'))));
+    await expect(provider.getDetails(link(), { userId: 'alice' })).resolves.toMatchObject({
+      details: expect.objectContaining({ authorHandle: 'lisbonbites' }),
+    });
+    expect(guardrails.openBreaker).not.toHaveBeenCalled();
+    expect(guardrails.recordLoginWall).not.toHaveBeenCalled();
+  });
+
+  it('negative-caches one challenge-text page without opening the shared breaker', async () => {
+    const { provider, guardrails, cache } = setup(jest.fn(async () => response(html('challenge-body.html'))));
     await expect(provider.getDetails(link(), { userId: 'alice' })).resolves.toMatchObject({ empty: true, reason: 'blocked' });
+    expect(guardrails.openBreaker).not.toHaveBeenCalled();
+    expect(guardrails.recordLoginWall).toHaveBeenCalledWith('POSTfixture1');
     expect(cache.get('POSTfixture1')).toEqual({ reason: 'blocked' });
-    expect(guardrails.setCache).not.toHaveBeenCalledWith(
-      'POSTfixture1',
-      { details: expect.anything() },
-      INSTAGRAM_PREVIEW_CACHE_TTLS.positive,
-    );
   });
 
   it('treats 404 as a gone post and 429 as a blocked page', async () => {

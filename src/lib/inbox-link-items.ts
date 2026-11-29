@@ -51,7 +51,10 @@ export function tiktokReaderMessage(reason: string | undefined, errored: boolean
 
 /** Instagram page reads often hit a login wall, so keep the recovery instruction short. */
 export function instagramReaderMessage(reason: string | undefined, errored: boolean): string | null {
-  if (!reason && !errored) return null;
+  if (reason === 'gone') return "Couldn't read Instagram because the post is no longer available.";
+  if (errored) return "Couldn't read Instagram, paste the caption.";
+  if (reason === 'transient' || reason === 'throttled' || reason === 'safety_unavailable') return null;
+  if (!reason) return null;
   return "Couldn't read Instagram, paste the caption.";
 }
 

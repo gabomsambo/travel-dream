@@ -52,7 +52,7 @@ it('shows a TikTok label and updated caption guidance', () => {
   expect(screen.getByRole('button', { name: 'Save a link' })).toBeInTheDocument();
 });
 
-it('shows the Instagram label, active read status, and caption fallback', () => {
+it('shows the Instagram label and active read status without a failure line', () => {
   const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
   const instagram: InboxLinkItem = {
     ...noContextLink,
@@ -61,13 +61,30 @@ it('shows the Instagram label, active read status, and caption fallback', () => 
     platform: 'instagram',
     kind: 'instagram-reel',
     processingStatus: 'queued',
-    readerMessage: "Couldn't read Instagram, paste the caption.",
+    readerMessage: null,
     resolutionStatus: 'not-needed',
   };
   render(<InboxScreen model={model} linkItems={[instagram]} />);
 
   expect(screen.getByText('Instagram · reel')).toBeInTheDocument();
   expect(screen.getByText('Reading Instagram post…')).toBeInTheDocument();
+  expect(screen.queryByText("Couldn't read Instagram, paste the caption.")).not.toBeInTheDocument();
+});
+
+it('shows the Instagram caption fallback once the read is blocked', () => {
+  const model = buildInboxScreen({ uploads: [], toReviewPlaceIds: [], addedAnotherWay: [], now: null });
+  const instagram: InboxLinkItem = {
+    ...noContextLink,
+    id: 'src_instagram_blocked',
+    url: 'https://www.instagram.com/reel/C8abcDEFghi/',
+    platform: 'instagram',
+    kind: 'instagram-reel',
+    processingStatus: 'completed',
+    readerMessage: "Couldn't read Instagram, paste the caption.",
+    resolutionStatus: 'not-needed',
+  };
+  render(<InboxScreen model={model} linkItems={[instagram]} />);
+
   expect(screen.getByText("Couldn't read Instagram, paste the caption.")).toBeInTheDocument();
   expect(screen.getByText('Paste the caption or add photos from your gallery to help find places.')).toBeInTheDocument();
 });

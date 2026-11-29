@@ -24,7 +24,7 @@ jest.mock('@/lib/mass-upload/dispatch', () => ({
   dispatchProcessors: jest.fn().mockResolvedValue({ spawned: 0 }),
 }));
 jest.mock('@/lib/link-import/resolve-short-link', () => ({
-  resolveTikTokShortLink: jest.fn(),
+  resolveSocialShortLink: jest.fn(),
 }));
 jest.mock('@/lib/link-import/details', () => ({
   enrichLinkDetails: jest.fn(),
@@ -32,7 +32,7 @@ jest.mock('@/lib/link-import/details', () => ({
 
 import { requireAuthForApi } from '@/lib/auth-helpers';
 import { enrichLinkDetails } from '@/lib/link-import/details';
-import { resolveTikTokShortLink } from '@/lib/link-import/resolve-short-link';
+import { resolveSocialShortLink } from '@/lib/link-import/resolve-short-link';
 import { dispatchProcessors } from '@/lib/mass-upload/dispatch';
 import { getInboxLinkItems } from '@/lib/inbox-link-items';
 import { parseSocialLink } from '@/lib/link-import/url';
@@ -93,7 +93,7 @@ beforeEach(async () => {
     details: { author: '@creator' },
     providers: [{ provider: 'url-derived', status: 'ok', details: { author: '@creator' }, fetchedAt: '2026-01-01T00:00:00.000Z' }],
   });
-  (resolveTikTokShortLink as jest.Mock).mockImplementation(async (link) => ({
+  (resolveSocialShortLink as jest.Mock).mockImplementation(async (link) => ({
     link,
     resolution: { status: 'unresolved', error: 'fetch-failed' },
   }));
@@ -158,6 +158,38 @@ describe('POST /api/inbox/links', () => {
     );
     expect(String(await readCell('SELECT ocr_text FROM sources WHERE id = ?', [body.sourceId])))
       .toContain('A pastry stop in Alfama, Lisbon');
+  });
+
+  it('resolves an Instagram share link to its post shortcode and dedupes it against the same post', async () => {
+    const first = await (await save('https://www.instagram.com/reel/DLHx_WNoXoY/')).json() as { sourceId: string };
+    const shareUrl = 'https://www.instagram.com/share/reel/BAMyqDSZOKl/?igsh=abc123';
+    const resolved = parseSocialLink('https://www.instagram.com/reel/DLHx_WNoXoY/');
+    if (!resolved.supported) throw new Error('reel fixture did not parse');
+    (resolveSocialShortLink as jest.Mock).mockResolvedValueOnce({
+      link: { ...resolved.link, originalUrl: 'https://www.instagram.com/share/reel/BAMyqDSZOKl/' },
+      resolution: { status: 'resolved' },
+    });
+
+    const secondResponse = await save(shareUrl);
+    const second = await secondResponse.json() as { sourceId: string; duplicate: boolean };
+    expect(resolveSocialShortLink).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'instagram-share', needsResolution: true }),
+    );
+    expect(second).toMatchObject({ sourceId: first.sourceId, duplicate: true });
+    expect(await readCell("SELECT count(*) FROM sources WHERE user_id = ? AND type = 'url'", [ALICE.id])).toBe(1);
+    const meta = await jsonMeta(first.sourceId);
+    expect(meta.link.postId).toBe('DLHx_WNoXoY');
+    expect(meta.link.postId).not.toBe('BAMyqDSZOKl');
+    expect(meta.link.aliasUrls).toEqual(expect.arrayContaining(['https://www.instagram.com/share/reel/BAMyqDSZOKl/']));
+  });
+
+  it('keeps an unresolved Instagram share link without inventing a postId from its token', async () => {
+    const response = await save('https://www.instagram.com/share/p/BAMyqDSZOKl/');
+    const body = await response.json() as { sourceId: string };
+    expect(response.status).toBe(201);
+    const meta = await jsonMeta(body.sourceId);
+    expect(meta.link).toMatchObject({ kind: 'instagram-share', resolution: { status: 'unresolved' } });
+    expect(meta.link.postId).toBeUndefined();
   });
 
   it('returns the existing source for the same canonical post despite tracking params', async () => {
@@ -308,7 +340,7 @@ describe('POST /api/inbox/links', () => {
     expect(resolved.supported).toBe(true);
     if (!resolved.supported) return;
 
-    (resolveTikTokShortLink as jest.Mock).mockResolvedValueOnce({
+    (resolveSocialShortLink as jest.Mock).mockResolvedValueOnce({
       link: { ...resolved.link, originalUrl: OTHER_SHORT_URL },
       resolution: { status: 'resolved' },
     });
@@ -330,7 +362,7 @@ describe('POST /api/inbox/links', () => {
     expect(resolved.supported).toBe(true);
     if (!resolved.supported) return;
 
-    (resolveTikTokShortLink as jest.Mock).mockResolvedValueOnce({
+    (resolveSocialShortLink as jest.Mock).mockResolvedValueOnce({
       link: { ...resolved.link, originalUrl: SHORT_URL },
       resolution: { status: 'resolved' },
     });
@@ -342,7 +374,7 @@ describe('POST /api/inbox/links', () => {
     const unresolvedShort = parseSocialLink(SHORT_URL);
     expect(unresolvedShort.supported).toBe(true);
     if (!unresolvedShort.supported) return;
-    (resolveTikTokShortLink as jest.Mock).mockResolvedValueOnce({
+    (resolveSocialShortLink as jest.Mock).mockResolvedValueOnce({
       link: unresolvedShort.link,
       resolution: { status: 'unresolved', error: 'fetch-failed' },
     });
@@ -371,7 +403,7 @@ describe('POST /api/inbox/links', () => {
     const resolved = parseSocialLink(CANONICAL_VIDEO);
     expect(resolved.supported).toBe(true);
     if (!resolved.supported) return;
-    (resolveTikTokShortLink as jest.Mock).mockResolvedValueOnce({
+    (resolveSocialShortLink as jest.Mock).mockResolvedValueOnce({
       link: { ...resolved.link, originalUrl: SHORT_URL },
       resolution: { status: 'resolved' },
     });
@@ -398,7 +430,7 @@ describe('POST /api/inbox/links', () => {
     const resolved = parseSocialLink(CANONICAL_VIDEO);
     expect(resolved.supported).toBe(true);
     if (!resolved.supported) return;
-    (resolveTikTokShortLink as jest.Mock).mockResolvedValueOnce({
+    (resolveSocialShortLink as jest.Mock).mockResolvedValueOnce({
       link: { ...resolved.link, originalUrl: SHORT_URL },
       resolution: { status: 'resolved' },
     });
@@ -409,7 +441,7 @@ describe('POST /api/inbox/links', () => {
     const unresolvedShort = parseSocialLink(SHORT_URL);
     expect(unresolvedShort.supported).toBe(true);
     if (!unresolvedShort.supported) return;
-    (resolveTikTokShortLink as jest.Mock).mockResolvedValueOnce({
+    (resolveSocialShortLink as jest.Mock).mockResolvedValueOnce({
       link: unresolvedShort.link,
       resolution: { status: 'unresolved', error: 'fetch-failed' },
     });
@@ -493,7 +525,7 @@ describe('POST /api/inbox/links', () => {
     const unresolvedShort = parseSocialLink(SHORT_URL);
     expect(unresolvedShort.supported).toBe(true);
     if (!unresolvedShort.supported) return;
-    (resolveTikTokShortLink as jest.Mock).mockResolvedValueOnce({
+    (resolveSocialShortLink as jest.Mock).mockResolvedValueOnce({
       link: unresolvedShort.link,
       resolution: { status: 'unresolved', error: 'fetch-failed' },
     });
@@ -663,7 +695,7 @@ describe('POST /api/inbox/links', () => {
   it('keeps a short link when its resolution fails', async () => {
     const response = await save(SHORT_URL);
     const body = await response.json() as { sourceId: string; url: string; meta: { link: { resolution: { status: string }; kind: string } } };
-    expect(resolveTikTokShortLink).toHaveBeenCalledTimes(1);
+    expect(resolveSocialShortLink).toHaveBeenCalledTimes(1);
     expect(response.status).toBe(201);
     expect(body.url).toBe(SHORT_URL);
     expect(body.meta.link).toMatchObject({ kind: 'tiktok-short', resolution: { status: 'unresolved' } });
@@ -716,7 +748,7 @@ describe('POST /api/inbox/links', () => {
     const resolved = parseSocialLink(CANONICAL_VIDEO);
     expect(resolved.supported).toBe(true);
     if (!resolved.supported) return;
-    (resolveTikTokShortLink as jest.Mock).mockResolvedValueOnce({
+    (resolveSocialShortLink as jest.Mock).mockResolvedValueOnce({
       link: { ...resolved.link, originalUrl: OTHER_SHORT_URL },
       resolution: { status: 'resolved' },
     });

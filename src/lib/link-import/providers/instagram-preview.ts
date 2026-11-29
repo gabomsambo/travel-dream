@@ -4,9 +4,11 @@ import type {
   LinkProviderContext,
   LinkProviderReason,
   LinkProviderResult,
+  LinkResolution,
 } from '@/types/link-import';
 import { checkRateLimit, getRateLimitRemaining } from '@/lib/rate-limit';
 import type { LinkDetailsProvider } from '../details';
+import { parseSocialLink } from '../url';
 import {
   getInstagramPreviewGuardrails,
   INSTAGRAM_PREVIEW_CACHE_TTLS,
@@ -19,6 +21,7 @@ const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
 const REQUEST_TIMEOUT_MS = 8_000;
 const READ_BUDGET_MS = 25_000;
+const SHARE_RESOLUTION_BUDGET_MS = 15_000;
 const LOGIN_TEXT_MARKER = /log\s*in\s+to\s+(?:continue|view|see|instagram)|log\s*into\s+(?:continue|view|see|instagram)|login\s+to\s+(?:continue|view|see)|sign\s+up\s+to\s+see/i;
 const CHALLENGE_TEXT_MARKER = /challenge_required|temporarily\s+blocked|request\s+blocked|please\s+wait\s+a\s+few\s+minutes/i;
 const LOGIN_DESCRIPTION = /create\s+an\s+account\s+or\s+log\s*in\s+to\s+instagram|share\s+what\s+you'?re\s+into\s+with\s+the\s+people\s+who\s+get\s+you/i;
@@ -27,6 +30,12 @@ const CHALLENGE_PATH = /^\/challenge/i;
 const CONTENT_HOSTS = new Set(['www.instagram.com', 'instagram.com']);
 const IMAGE_HOST_SUFFIX = '.cdninstagram.com';
 const USER_AGENT = 'TravelDreamLinkPreview/1.0 (+https://tabidreams.com)';
+const REQUEST_HEADERS = {
+  'user-agent': USER_AGENT,
+  accept: 'text/html,application/xhtml+xml',
+  'accept-language': 'en',
+  'accept-encoding': 'gzip, br',
+} as const;
 const DEFAULT_TEST_POSTS = [
   'https://www.instagram.com/p/CQdSTP1CJ5z/',
   'https://www.instagram.com/reel/DLHx_WNoXoY/',
@@ -197,12 +206,7 @@ async function requestInstagramHtml(
         method: 'GET',
         redirect: 'manual',
         signal: AbortSignal.timeout(Math.min(REQUEST_TIMEOUT_MS, timeLeft)),
-        headers: {
-          'user-agent': USER_AGENT,
-          accept: 'text/html,application/xhtml+xml',
-          'accept-language': 'en',
-          'accept-encoding': 'gzip, br',
-        },
+        headers: REQUEST_HEADERS,
       });
     } catch {
       return { kind: 'network-error' };
@@ -528,6 +532,112 @@ export function createInstagramPreviewProvider(deps: ProviderDeps = {}): LinkDet
   };
 }
 
+export interface InstagramShareResolution {
+  link: CanonicalSocialLink;
+  resolution: LinkResolution;
+}
+
+type ShareResolverDeps = Pick<ProviderDeps, 'enabled' | 'getGuardrails' | 'fetcher' | 'sleep' | 'now'>;
+
+/**
+ * Turns an Instagram `/share/…` link into the post it points at by following
+ * same-host redirects until one names a post route, so `postId` is the real
+ * shortcode rather than the share token. Bodies are never read. It is one more
+ * Instagram request, so it sits behind the reader's switch, breaker and
+ * app-wide slot; an unresolved link keeps the paste-the-caption fallback.
+ */
+export function createInstagramShareResolver(deps: ShareResolverDeps = {}) {
+  const enabled = deps.enabled ?? defaultEnabled;
+  const getGuardrails = deps.getGuardrails ?? getInstagramPreviewGuardrails;
+  const fetcher = deps.fetcher ?? fetch;
+  const sleep = deps.sleep ?? defaultSleep;
+  const now = deps.now ?? Date.now;
+
+  return async function resolveInstagramShareLink(link: CanonicalSocialLink): Promise<InstagramShareResolution> {
+    if (!link.needsResolution || link.platform !== 'instagram' || link.kind !== 'instagram-share') {
+      return { link, resolution: { status: 'not-needed' } };
+    }
+    const unresolved = (error: LinkResolution['error']): InstagramShareResolution => (
+      { link, resolution: { status: 'unresolved', error } }
+    );
+    if (!enabled()) return unresolved('disabled');
+    const guardrails = getGuardrails();
+    if (!guardrails) return unresolved('fetch-failed');
+
+    try {
+      if (await guardrails.isBreakerOpen()) return unresolved('fetch-failed');
+      let current = allowedInstagramPageUrl(link.canonicalUrl);
+      if (!current) return unresolved('invalid-redirect');
+      const deadline = now() + SHARE_RESOLUTION_BUDGET_MS;
+      const remainingMs = () => deadline - now();
+
+      for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+        const slot = await reserveRequestSlot(guardrails, true, sleep, remainingMs);
+        if (!slot) return unresolved('fetch-failed');
+        const timeLeft = remainingMs();
+        if (timeLeft <= 0) {
+          await guardrails.releaseRequestSlot(slot);
+          return unresolved('fetch-failed');
+        }
+        let response: Response;
+        try {
+          response = await fetcher(current, {
+            method: 'GET',
+            redirect: 'manual',
+            signal: AbortSignal.timeout(Math.min(REQUEST_TIMEOUT_MS, timeLeft)),
+            headers: REQUEST_HEADERS,
+          });
+        } catch {
+          return unresolved('fetch-failed');
+        }
+        try {
+          await response.body?.cancel();
+        } catch {
+          // The body is never read; failing to discard it changes nothing.
+        }
+
+        if (response.status === 429) {
+          await guardrails.openBreaker();
+          return unresolved('fetch-failed');
+        }
+        if (response.status < 300 || response.status >= 400) return unresolved('not-canonical');
+        if (hop === MAX_REDIRECTS) return unresolved('hop-limit');
+        const location = response.headers.get('location');
+        if (!location) return unresolved('not-canonical');
+        let next: URL | null;
+        try {
+          next = allowedInstagramPageUrl(new URL(location, current).toString());
+        } catch {
+          next = null;
+        }
+        if (!next) return unresolved('invalid-redirect');
+        if (CHALLENGE_PATH.test(next.pathname)) {
+          await guardrails.openBreaker();
+          return unresolved('fetch-failed');
+        }
+        if (LOGIN_PATH.test(next.pathname)) return unresolved('not-canonical');
+
+        const parsed = parseSocialLink(next.toString());
+        if (!parsed.supported || parsed.link.platform !== 'instagram') return unresolved('not-canonical');
+        if (parsed.link.kind === 'instagram-share') {
+          current = next;
+          continue;
+        }
+        return {
+          link: { ...parsed.link, originalUrl: link.originalUrl },
+          resolution: { status: 'resolved' },
+        };
+      }
+      return unresolved('hop-limit');
+    } catch (error) {
+      console.warn('[Instagram Preview Provider] share link resolution failed:', error);
+      return unresolved('fetch-failed');
+    }
+  };
+}
+
+export const resolveInstagramShareLink = createInstagramShareResolver();
+
 /** Diagnostic helper: one bounded, uncached request; the route controls spacing and slots. */
 export async function inspectInstagramPreview(
   rawUrl: string,
@@ -540,12 +650,7 @@ export async function inspectInstagramPreview(
       method: 'GET',
       redirect: 'manual',
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      headers: {
-        'user-agent': USER_AGENT,
-        accept: 'text/html,application/xhtml+xml',
-        'accept-language': 'en',
-        'accept-encoding': 'gzip, br',
-      },
+      headers: REQUEST_HEADERS,
     });
     if (!response.ok) {
       let body = '';

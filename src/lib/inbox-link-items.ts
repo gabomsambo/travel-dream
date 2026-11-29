@@ -131,7 +131,10 @@ export async function getInboxLinkItems(userId: string): Promise<InboxLinkItem[]
       resolutionStatus: link.resolution.status,
       readerMessage: link.platform === 'tiktok'
         ? tiktokReaderMessage(pageProvider?.reason, pageProvider?.status === 'error')
-        : instagramReaderMessage(instagramProvider?.reason, instagramProvider?.status === 'error'),
+        : link.kind === 'instagram-share' && link.resolution.status === 'unresolved'
+          // A share link that never reached its post had no preview read at all.
+          ? instagramReaderMessage('unavailable', false)
+          : instagramReaderMessage(instagramProvider?.reason, instagramProvider?.status === 'error'),
       contentKind: details?.contentKind ?? null,
       photoImportStatus: importState?.status ?? null,
       photoImportRequestedAt: importState?.requestedAt ?? null,

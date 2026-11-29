@@ -455,6 +455,7 @@ describe('processQueue', () => {
     expect(mockExtractFromText).toHaveBeenCalledWith(
       expect.stringContaining('Sunset at the beach in Menorca'),
       'instagram',
+      expect.any(String),
     );
     expect(mockCache).toHaveBeenCalledWith(
       source.id,

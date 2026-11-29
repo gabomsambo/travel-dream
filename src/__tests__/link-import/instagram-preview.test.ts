@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   createInstagramPreviewProvider,
+  createInstagramShareResolver,
   inspectInstagramPreview,
 } from '@/lib/link-import/providers/instagram-preview';
 import {
@@ -94,22 +95,40 @@ function setup(fetcher: typeof fetch, options: { enabled?: boolean; daily?: bool
 
 describe('Instagram preview provider', () => {
   it.each([
-    ['post.html', 'POSTfixture1'],
-    ['reel.html', 'REELfixture1'],
-    ['carousel.html', 'CAROUSELfixture1'],
-  ])('parses %s into stable extraction details and a transient preview image', async (fixture, postId) => {
+    ['post.html', 'POSTfixture1', {
+      caption: '1,204 likes, 22 comments - lisbonbites on May 4, 2026: "Try the custard tart in Alfama. Save this for your Lisbon trip! #lisbon #food".',
+      title: 'Lisbon food spots on Instagram: "Try the custard tart in Alfama."',
+      author: 'Lisbon Bites',
+      authorHandle: 'lisbonbites',
+    }, 'preview-post.jpg'],
+    ['reel.html', 'REELfixture1', {
+      caption: '851 likes, 9 comments - coastwalks on April 2, 2026: "A quiet trail above the sea near Sintra."',
+      title: 'Sintra coast walk on Instagram: "A quiet trail above the sea."',
+      author: 'Coast Walks',
+      authorHandle: 'coastwalks',
+    }, 'preview-reel.jpg'],
+    ['carousel.html', 'CAROUSELfixture1', {
+      caption: '3,101 likes, 47 comments - cityframes on March 8, 2026: "Six corners to save for later: Casa Batlló, Park Güell, and more. #barcelona".',
+      title: 'Barcelona architecture guide on Instagram: "Six corners to save for later."',
+      author: 'City Frames',
+      authorHandle: 'cityframes',
+    }, 'carousel-cover.jpg'],
+  ])('parses %s into stable extraction details and a transient preview image', async (fixture, postId, expected, image) => {
     const fetcher = jest.fn(async () => response(html(fixture)));
     const { provider, guardrails, cache } = setup(fetcher);
     const route = fixture === 'reel.html' ? 'reel' : 'p';
     const result = await provider.getDetails(link(`https://www.instagram.com/${route}/${postId}/`), { userId: 'alice' });
 
-    expect(result).toMatchObject({ details: { caption: expect.any(String), title: expect.any(String), author: expect.any(String), authorHandle: expect.any(String) } });
+    expect(result).toEqual({
+      details: expected,
+      transient: { previewImageUrl: expect.stringContaining(image) },
+    });
     const [url, init] = fetcher.mock.calls[0] as unknown as [URL, RequestInit];
     expect(String(url)).toBe(`https://www.instagram.com/${route}/${postId}/`);
     expect(init.redirect).toBe('manual');
     expect(init.headers).toMatchObject({ 'user-agent': 'TravelDreamLinkPreview/1.0 (+https://tabidreams.com)' });
     expect(init.headers).not.toHaveProperty('cookie');
-    expect(guardrails.setCache).toHaveBeenCalledWith(postId, { details: expect.any(Object) }, INSTAGRAM_PREVIEW_CACHE_TTLS.positive);
+    expect(guardrails.setCache).toHaveBeenCalledWith(postId, { details: expected }, INSTAGRAM_PREVIEW_CACHE_TTLS.positive);
     expect(JSON.stringify(cache.get(postId))).not.toContain('cdninstagram.com');
     expect(JSON.stringify(result)).toContain('cdninstagram.com');
   });
@@ -258,5 +277,99 @@ describe('Instagram diagnostic inspection', () => {
     await expect(inspectInstagramPreview('https://example.com/p/POSTfixture1/', fetcher))
       .resolves.toEqual({ status: null, loginWall: false, parsed: false });
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Instagram share-link resolution', () => {
+  const shareLink = () => link('https://www.instagram.com/share/reel/BAMyqDSZOKl/?igsh=abc123');
+
+  function resolver(fetcher: typeof fetch, enabled = true) {
+    const { guardrails } = guardrailStub();
+    const resolve = createInstagramShareResolver({
+      enabled: () => enabled,
+      getGuardrails: () => guardrails,
+      fetcher,
+      sleep: jest.fn(async () => undefined),
+      now: () => 1_800_000_000_000,
+    });
+    return { resolve, guardrails };
+  }
+
+  it('follows the same-host share redirect and uses the final post shortcode, not the share token', async () => {
+    const fetcher = jest.fn(async () => response(null, 302, {
+      location: 'https://www.instagram.com/reel/DLHx_WNoXoY/?igsh=abc123',
+    }));
+    const { resolve, guardrails } = resolver(fetcher);
+    const result = await resolve(shareLink());
+
+    expect(result).toEqual({
+      resolution: { status: 'resolved' },
+      link: expect.objectContaining({
+        platform: 'instagram',
+        kind: 'instagram-reel',
+        postId: 'DLHx_WNoXoY',
+        canonicalUrl: 'https://www.instagram.com/reel/DLHx_WNoXoY/',
+        originalUrl: 'https://www.instagram.com/share/reel/BAMyqDSZOKl/',
+        needsResolution: false,
+      }),
+    });
+    // The destination is classified from the Location header; the post page itself is not fetched.
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(String(url)).toBe('https://www.instagram.com/share/reel/BAMyqDSZOKl/');
+    expect(init.redirect).toBe('manual');
+    expect(guardrails.reserveRequestSlot).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows a chain of share hops and resolves a profile-scoped post destination', async () => {
+    const fetcher = jest.fn()
+      .mockResolvedValueOnce(response(null, 301, { location: '/share/p/BAnextHop12/' }))
+      .mockResolvedValueOnce(response(null, 302, { location: '/gencat/p/CQdSTP1CJ5z/' }));
+    const { resolve } = resolver(fetcher as unknown as typeof fetch);
+    await expect(resolve(link('https://instagr.am/share/BAMyqDSZOKl'))).resolves.toMatchObject({
+      resolution: { status: 'resolved' },
+      link: { kind: 'instagram-post', postId: 'CQdSTP1CJ5z' },
+    });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('makes no request while the reader switch is off', async () => {
+    const fetcher = jest.fn();
+    const { resolve } = resolver(fetcher, false);
+    await expect(resolve(shareLink())).resolves.toMatchObject({
+      resolution: { status: 'unresolved', error: 'disabled' },
+      link: { kind: 'instagram-share', needsResolution: true },
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('stays unresolved on login, off-host and non-redirect answers, and opens the breaker on a challenge', async () => {
+    const login = resolver(jest.fn(async () => response(null, 302, { location: '/accounts/login/?next=x' })));
+    await expect(login.resolve(shareLink())).resolves.toMatchObject({ resolution: { status: 'unresolved', error: 'not-canonical' } });
+    expect(login.guardrails.openBreaker).not.toHaveBeenCalled();
+
+    const offHost = resolver(jest.fn(async () => response(null, 302, { location: 'https://attacker.example/reel/DLHx_WNoXoY/' })));
+    await expect(offHost.resolve(shareLink())).resolves.toMatchObject({ resolution: { status: 'unresolved', error: 'invalid-redirect' } });
+
+    const shell = resolver(jest.fn(async () => response('<title>Instagram</title>', 200)));
+    await expect(shell.resolve(shareLink())).resolves.toMatchObject({
+      resolution: { status: 'unresolved', error: 'not-canonical' },
+      link: { kind: 'instagram-share' },
+    });
+
+    const challenge = resolver(jest.fn(async () => response(null, 302, { location: '/challenge/' })));
+    await expect(challenge.resolve(shareLink())).resolves.toMatchObject({ resolution: { status: 'unresolved' } });
+    expect(challenge.guardrails.openBreaker).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fetch while the breaker is open and leaves other links alone', async () => {
+    const fetcher = jest.fn();
+    const { resolve, guardrails } = resolver(fetcher);
+    await guardrails.openBreaker();
+    await expect(resolve(shareLink())).resolves.toMatchObject({ resolution: { status: 'unresolved' } });
+    await expect(resolve(link('https://www.instagram.com/p/POSTfixture1/'))).resolves.toMatchObject({
+      resolution: { status: 'not-needed' },
+    });
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });

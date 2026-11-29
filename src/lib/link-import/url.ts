@@ -52,6 +52,11 @@ function sanitizeInputUrl(input: string): URL | null {
   }
 }
 
+/** Kinds whose URL is a redirect token, not the post itself, until resolved. */
+export function isShortLinkKind(kind: CanonicalSocialLink['kind']): boolean {
+  return kind === 'tiktok-short' || kind === 'instagram-share';
+}
+
 function unsupported(reason: string): LinkParseResult {
   return { supported: false, reason };
 }
@@ -71,7 +76,7 @@ function canonicalLink(
       originalUrl,
       canonicalUrl,
       ...fields,
-      needsResolution: kind === 'tiktok-short',
+      needsResolution: isShortLinkKind(kind),
     },
   };
 }
@@ -138,19 +143,29 @@ function parseTikTok(url: URL, originalUrl: string): LinkParseResult {
 function parseInstagram(url: URL, originalUrl: string): LinkParseResult {
   if (!INSTAGRAM_HOSTS.has(url.hostname.toLowerCase())) return unsupported('Unsupported host');
   const segments = url.pathname.split('/').filter(Boolean);
+
+  // `/share/<token>`, `/share/p/<token>` and `/share/reel(s)/<token>` carry a
+  // share token that Instagram redirects to the post. The token is not the
+  // shortcode, so it never becomes `postId`; resolution supplies the real one.
+  if (segments[0]?.toLowerCase() === 'share' && (segments.length === 2 || segments.length === 3)) {
+    const route = segments.length === 3 ? segments[1].toLowerCase() : undefined;
+    if (route && !['p', 'reel', 'reels'].includes(route)) return unsupported('Unsupported Instagram link');
+    const token = decodePathPart(segments[segments.length - 1]);
+    if (!token || !/^[A-Za-z0-9_-]{5,64}$/.test(token)) return unsupported('Malformed Instagram share link');
+    const path = route ? `share/${route}/${token}` : `share/${token}`;
+    return canonicalLink('instagram', 'instagram-share', originalUrl, `https://www.instagram.com/${path}/`);
+  }
+
   const postRoute = segments.length === 3 && ['p', 'reel', 'reels', 'tv'].includes(segments[1]?.toLowerCase());
-  const sharedRoute = segments[0]?.toLowerCase() === 'share' && segments.length === 3;
-  if (!sharedRoute && !postRoute && segments.length !== 2) return unsupported('Unsupported Instagram link');
-  const kindPath = sharedRoute
-    ? `share/${segments[1].toLowerCase()}`
-    : (postRoute ? segments[1] : segments[0]).toLowerCase();
-  const shortcode = decodePathPart(segments[sharedRoute || postRoute ? 2 : 1]);
+  if (!postRoute && segments.length !== 2) return unsupported('Unsupported Instagram link');
+  const kindPath = (postRoute ? segments[1] : segments[0]).toLowerCase();
+  const shortcode = decodePathPart(segments[postRoute ? 2 : 1]);
   if (!shortcode || !/^[A-Za-z0-9_-]{5,32}$/.test(shortcode)) return unsupported('Malformed Instagram post link');
-  const kind = kindPath === 'p' || kindPath === 'share/p'
+  const kind = kindPath === 'p'
     ? 'instagram-post'
     : kindPath === 'tv'
       ? 'instagram-video'
-      : kindPath === 'reel' || kindPath === 'reels' || kindPath === 'share/reel' || kindPath === 'share/reels'
+      : kindPath === 'reel' || kindPath === 'reels'
         ? 'instagram-reel'
         : null;
   if (!kind) return unsupported('Unsupported Instagram link');

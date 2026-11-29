@@ -29,7 +29,7 @@ jest.mock('@/lib/auth-helpers', () => ({ getCurrentUser: jest.fn() }));
 jest.mock('@/lib/mass-upload/dispatch', () => ({
   dispatchProcessors: jest.fn().mockResolvedValue({ spawned: 0 }),
 }));
-jest.mock('@/lib/link-import/resolve-short-link', () => ({ resolveTikTokShortLink: jest.fn() }));
+jest.mock('@/lib/link-import/resolve-short-link', () => ({ resolveSocialShortLink: jest.fn() }));
 jest.mock('@/lib/link-import/details', () => ({
   enrichLinkDetails: jest.fn().mockResolvedValue({ details: {}, providers: [] }),
 }));

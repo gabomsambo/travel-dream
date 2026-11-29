@@ -4,8 +4,8 @@ import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import { sourcesCurrentSchema } from '@/db/schema/sources-current';
 import { sourcesToPlaces } from '@/db/schema';
 import { forUser, type TenantDb } from '@/lib/tenant-db';
-import { parseSocialLink } from '@/lib/link-import/url';
-import { resolveTikTokShortLink } from '@/lib/link-import/resolve-short-link';
+import { isShortLinkKind, parseSocialLink } from '@/lib/link-import/url';
+import { resolveSocialShortLink } from '@/lib/link-import/resolve-short-link';
 import { enrichLinkDetails } from '@/lib/link-import/details';
 import { extractionContext } from '@/lib/link-import/extraction-context';
 import { dispatchProcessors } from '@/lib/mass-upload/dispatch';
@@ -182,7 +182,7 @@ function buildLinkMeta(
     link.needsResolution &&
     prior != null &&
     prior.needsResolution === false &&
-    prior.kind !== 'tiktok-short';
+    !isShortLinkKind(prior.kind);
 
   const canonicalUrl = preserveResolvedIdentity ? prior.canonicalUrl : link.canonicalUrl;
   const kind = preserveResolvedIdentity ? prior.kind : link.kind;
@@ -306,7 +306,7 @@ async function refreshExistingLink(
     link.needsResolution &&
     priorLink != null &&
     priorLink.needsResolution === false &&
-    priorLink.kind !== 'tiktok-short';
+    !isShortLinkKind(priorLink.kind);
   let nextMeta: SourceMeta = {
     ...priorMeta,
     url: preserveResolvedIdentity ? priorLink.canonicalUrl : link.canonicalUrl,
@@ -390,7 +390,7 @@ export async function saveSocialLink(
     ? { status: 'unresolved', error: 'not-canonical' }
     : { status: 'not-needed' };
   if (link.needsResolution) {
-    const resolved = await resolveTikTokShortLink(link);
+    const resolved = await resolveSocialShortLink(link);
     link = resolved.link;
     resolution = resolved.resolution;
   }

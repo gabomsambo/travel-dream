@@ -7,7 +7,9 @@ export type LinkKind =
   | 'tiktok-short'
   | 'instagram-post'
   | 'instagram-reel'
-  | 'instagram-video';
+  | 'instagram-video'
+  /** An Instagram `/share/…` link: its path holds a share token, not the post shortcode. */
+  | 'instagram-share';
 
 export interface CanonicalSocialLink {
   platform: LinkPlatform;
@@ -94,7 +96,7 @@ export interface LinkProviderRecord {
 
 export interface LinkResolution {
   status: 'not-needed' | 'resolved' | 'unresolved';
-  error?: 'fetch-failed' | 'invalid-redirect' | 'hop-limit' | 'not-canonical';
+  error?: 'fetch-failed' | 'invalid-redirect' | 'hop-limit' | 'not-canonical' | 'disabled';
 }
 
 export interface LinkSourceMeta {

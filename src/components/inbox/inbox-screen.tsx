@@ -272,6 +272,7 @@ const LINK_KIND_LABEL: Record<InboxLinkItem['kind'], string> = {
   'tiktok-photo': 'TikTok · photo carousel',
   'tiktok-place': 'TikTok · place',
   'tiktok-short': 'TikTok · shared link',
+  'instagram-share': 'Instagram · shared link',
   'instagram-post': 'Instagram · post',
   'instagram-reel': 'Instagram · reel',
   'instagram-video': 'Instagram · video',

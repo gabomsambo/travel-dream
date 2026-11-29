@@ -104,6 +104,30 @@ it('shows the Instagram source status and asks for the caption when its reader i
   });
 });
 
+it('asks for the caption when an Instagram share link could not reach its post', async () => {
+  const url = 'https://www.instagram.com/share/reel/BAMyqDSZOKl/';
+  await execute(
+    `INSERT INTO sources (id,user_id,type,uri,ocr_text,processing_status,meta,created_at,updated_at)
+     VALUES (?,?, 'url', ?, '', 'queued', ?, ?, ?)`,
+    ['src_alice_instagram_share', ALICE.id, url, JSON.stringify({ link: {
+      originalUrl: url,
+      canonicalUrl: url,
+      platform: 'instagram',
+      kind: 'instagram-share',
+      needsResolution: true,
+      resolution: { status: 'unresolved', error: 'disabled' },
+      providers: [],
+    } }), new Date().toISOString(), new Date().toISOString()],
+  );
+
+  const rows = await getInboxLinkItems(ALICE.id);
+  expect(rows.find((row) => row.id === 'src_alice_instagram_share')).toMatchObject({
+    kind: 'instagram-share',
+    resolutionStatus: 'unresolved',
+    readerMessage: "Couldn't read Instagram, paste the caption.",
+  });
+});
+
 it('surfaces the content kind the page reader detected for a carousel post', async () => {
   const url = 'https://www.tiktok.com/@alicecreator/video/7694185850497666335';
   await execute(

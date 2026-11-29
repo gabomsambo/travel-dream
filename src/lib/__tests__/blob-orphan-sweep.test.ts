@@ -25,6 +25,8 @@ afterAll(() => {
 
 function dependencies(overrides: Partial<BlobOrphanSweepDependencies> = {}): BlobOrphanSweepDependencies {
   return {
+    readCursor: jest.fn().mockResolvedValue(null),
+    writeCursor: jest.fn().mockResolvedValue(undefined),
     listPage: jest.fn().mockResolvedValue({
       blobs: [entry(old, OLD_AT), entry(recent, RECENT_AT), entry(referenced, OLD_AT)],
       hasMore: false,
@@ -93,7 +95,7 @@ describe('unregistered public upload sweep', () => {
     expect(deps.deleteBlobs).toHaveBeenCalledWith([oldSecond]);
   });
 
-  it('stops paging once the invocation time budget is spent', async () => {
+  it('saves the cursor when the invocation time budget is spent mid-pass', async () => {
     let clock = NOW;
     let page = 0;
     const deps = dependencies({
@@ -107,6 +109,33 @@ describe('unregistered public upload sweep', () => {
 
     await expect(sweepUnregisteredUserUploads(deps)).resolves.toMatchObject({ hasMore: true });
     expect(deps.listPage).toHaveBeenCalledTimes(1);
+    expect(deps.writeCursor).toHaveBeenLastCalledWith('page-1');
+  });
+
+  it('resumes the interrupted pass from the saved cursor and clears it when the pass completes', async () => {
+    let clock = NOW;
+    let storedCursor: string | null = null;
+    const listPage = jest.fn()
+      .mockImplementationOnce(async () => {
+        clock += 5 * 60 * 1000;
+        return { blobs: [], cursor: 'page-2', hasMore: true };
+      })
+      .mockImplementationOnce(async () => ({ blobs: [entry(old, OLD_AT)], hasMore: false }));
+    const deps = dependencies({
+      listPage,
+      readCursor: async () => storedCursor,
+      writeCursor: async (cursor) => { storedCursor = cursor; },
+      nowMs: () => clock,
+    });
+
+    await expect(sweepUnregisteredUserUploads(deps)).resolves.toMatchObject({ hasMore: true, deleted: 0 });
+    expect(storedCursor).toBe('page-2');
+
+    await expect(sweepUnregisteredUserUploads(deps)).resolves.toMatchObject({ hasMore: false, deleted: 1 });
+    expect(listPage).toHaveBeenNthCalledWith(2, {
+      prefix: 'u/', limit: 1000, token: 'vercel_blob_rw_test_token', cursor: 'page-2',
+    });
+    expect(storedCursor).toBeNull();
   });
 
   it('refuses a truncated listing that claims more pages but has no cursor', async () => {

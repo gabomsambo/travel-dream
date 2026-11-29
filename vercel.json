@@ -7,7 +7,7 @@
     },
     {
       "path": "/api/cron/blob-orphan-sweep",
-      "schedule": "17 3 * * *"
+      "schedule": "17 */6 * * *"
     }
   ],
   "functions": {

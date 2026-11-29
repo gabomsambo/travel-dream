@@ -185,7 +185,7 @@ describe('shared blob cleanup on delete', () => {
     const result = await clearAllScreenshots(ALICE.id);
     expect(result.deleted).toBe(3);
 
-    expect(mockDel).not.toHaveBeenCalledWith(SHARED_BLOB);
+    expect(deletedUrls()).not.toContain(SHARED_BLOB);
     expect(deletedUrls()).toEqual(expect.arrayContaining([ORPHAN_BLOB, FIXTURE.aliceSourceBlob]));
     expect(await readCell('SELECT uri FROM attachments WHERE id = ?', ['att_clear'])).toBe(SHARED_BLOB);
   });
@@ -196,7 +196,7 @@ describe('shared blob cleanup on delete', () => {
 
     await deleteSource('src_alice_only', ALICE.id);
 
-    expect(mockDel).not.toHaveBeenCalledWith(SHARED_BLOB);
+    expect(deletedUrls()).not.toContain(SHARED_BLOB);
     expect(await readCell('SELECT uri FROM attachments WHERE id = ?', ['att_bob'])).toBe(SHARED_BLOB);
   });
 });

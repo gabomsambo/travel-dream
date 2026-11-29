@@ -491,7 +491,7 @@ describe('cancel follows the session id, and a closed register will not delete a
 
     expect(response.status).toBe(200);
     expect(deletedUrls()).toContain(orphan);
-    expect(del).not.toHaveBeenCalledWith(FIXTURE.bobSourceBlob);
+    expect(deletedUrls()).not.toContain(FIXTURE.bobSourceBlob);
     expect(await readCell('SELECT uri FROM sources WHERE id = ?', [FIXTURE.bobSource])).toBe(FIXTURE.bobSourceBlob);
     expect(await sourceStatus(FIXTURE.bobSource)).toBe('uploaded');
     expect(await sourceStatus('src_alice_borrowed')).toBe('cancelled');
@@ -514,7 +514,7 @@ describe('cancel follows the session id, and a closed register will not delete a
       apiRequest('http://t/api/mass-upload/cancel', 'POST', { sessionId: FIXTURE.aliceSession })
     );
 
-    expect(del).not.toHaveBeenCalledWith(photo);
+    expect(deletedUrls()).not.toContain(photo);
     expect(await readCell('SELECT uri FROM attachments WHERE id = ?', ['att_bob_private'])).toBe(photo);
   });
 
@@ -529,7 +529,7 @@ describe('cancel follows the session id, and a closed register will not delete a
       apiRequest('http://t/api/mass-upload/cancel', 'POST', { sessionId: FIXTURE.aliceSession })
     );
 
-    expect(del).not.toHaveBeenCalledWith(cover);
+    expect(deletedUrls()).not.toContain(cover);
     expect(await readCell('SELECT cover_image_url FROM collections WHERE id = ?', [FIXTURE.bobCollection])).toBe(cover);
   });
 

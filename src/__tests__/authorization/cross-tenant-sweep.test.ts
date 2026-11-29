@@ -275,10 +275,12 @@ async function seedSweepRows(): Promise<void> {
     ['user_bob', BOB_IDS, 'bobcreator', '7634085795908881686'],
   ] as const) {
     const canonicalUrl = `https://www.tiktok.com/@${handle}/photo/${postId}`;
+    // Already read: the photo import is gated on links whose place set is still
+    // pending, and this sweep exercises authorization, not that gate.
     await run(
       `INSERT INTO sources (id,user_id,type,uri,ocr_text,processing_status,meta,created_at,updated_at)
        VALUES (?,?,?,?,?,?,?,?,?)`,
-      [ids.tiktokLink, owner, 'url', canonicalUrl, '', 'queued', JSON.stringify({
+      [ids.tiktokLink, owner, 'url', canonicalUrl, '', 'completed', JSON.stringify({
         url: canonicalUrl,
         platform: 'tiktok',
         link: {

@@ -45,7 +45,7 @@ describe('GET /api/collections/[id]/export/csv', () => {
     ]);
 
     const response = await GET(request(), { params: Promise.resolve({ id: 'col-1' }) });
-    const csv = response.body as string;
+    const csv = await response.text();
 
     expect(csv).toContain("'-1+cmd,");
     expect(csv).toContain(',48.8566,-9.139,');

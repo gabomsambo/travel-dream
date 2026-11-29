@@ -127,6 +127,10 @@ class MockResponse {
     return typeof this.body === 'string' ? JSON.parse(this.body) : this.body
   }
 
+  async text() {
+    return typeof this.body === 'string' ? this.body : JSON.stringify(this.body)
+  }
+
   static json(data, options = {}) {
     return new MockResponse(JSON.stringify(data), {
       status: options.status || 200,

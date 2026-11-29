@@ -280,13 +280,13 @@ export function CollectionBuilder({ initialCollection }: CollectionBuilderProps)
     <div className="min-h-full flex flex-col">
       {/* Header */}
       <div className="border-b p-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <Button variant="ghost" onClick={handleBack}>
             <ArrowLeft className="h-4 w-4 mr-2" />
             Back
           </Button>
 
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-3">
             {/* Auto-save indicator */}
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               {isSaving ? (
@@ -355,9 +355,9 @@ export function CollectionBuilder({ initialCollection }: CollectionBuilderProps)
 
       {/* Main Content: Two-column layout */}
       <div className="flex-1">
-        <div className="h-full grid grid-cols-1 lg:grid-cols-2 gap-6 container py-6">
+        <div className="grid grid-cols-1 gap-6 container py-6 lg:h-full lg:grid-cols-2">
           {/* LEFT: Itinerary List */}
-          <div className="overflow-y-auto space-y-4">
+          <div className="space-y-4 lg:overflow-y-auto">
             <h2 className="text-lg font-semibold">
               Itinerary ({optimisticPlaces.length} places)
             </h2>

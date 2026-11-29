@@ -68,7 +68,6 @@ export function CollectionPlaceItem({
         'flex flex-col gap-3 p-4 border rounded-lg bg-card',
         'hover:bg-accent/5 transition-all group',
         isRemoving && 'opacity-50 pointer-events-none',
-        sortable && !isPinned && 'touch-none',
         isHovered && 'ring-2 ring-primary',
         isPinned && 'border-primary/50 bg-primary/5'
       )}
@@ -84,6 +83,7 @@ export function CollectionPlaceItem({
             {...(isPinned ? {} : listeners)}
             className={cn(
               'cursor-grab active:cursor-grabbing shrink-0 text-muted-foreground hover:text-foreground transition-colors',
+              !isPinned && 'touch-none',
               isPinned && 'cursor-not-allowed opacity-50'
             )}
             aria-label="Drag to reorder"

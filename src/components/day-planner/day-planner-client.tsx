@@ -322,14 +322,14 @@ export function DayPlannerClient({ initialCollection }: DayPlannerClientProps) {
   const totalStops = days.reduce((sum, d) => sum + d.placeIds.length, 0)
 
   return (
-    <div className="-mx-6 -mt-8 min-h-full bg-background">
-      <header className="border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 sticky -top-6 z-10">
-        <div className="container flex h-14 items-center gap-4">
+    <div className="-m-3 min-h-full bg-background sm:-m-6">
+      <header className="border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 sticky top-0 z-10">
+        <div className="container flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 py-2 lg:flex-nowrap lg:py-0">
           <Button variant="ghost" size="sm" onClick={() => window.history.back()}>
             <ArrowLeft className="h-4 w-4 mr-2" />
             Back
           </Button>
-          <div className="flex-1">
+          <div className="min-w-0 flex-1">
             <h1 className="text-lg font-semibold">{initialCollection.name} - Day Planner</h1>
           </div>
           <div className="flex items-center gap-2">

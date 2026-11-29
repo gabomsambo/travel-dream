@@ -4,7 +4,7 @@ import { AREA_KINDS } from '@/lib/link-import/place-filter'
 
 function taggedVenueKind(category: string | undefined): GeminiExtractionResult['places'][number]['kind'] | null {
   const value = category?.toLocaleLowerCase() ?? ''
-  if (/\b(place and address|address|district|region|country|city|neighbou?rhood|locality|province|state|area)\b/.test(value)) {
+  if (/\b(district|region|country|city|neighbou?rhood|locality|province|state|area)\b/.test(value)) {
     return null
   }
   if (/\binn\b|hotel|accommodation|resort|hostel|guest.?house/.test(value)) return 'hotel'

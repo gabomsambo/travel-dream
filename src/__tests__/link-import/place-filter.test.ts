@@ -118,6 +118,15 @@ it('persists only the extraction entries whose enriched result stayed a venue', 
   )).toEqual([])
 })
 
+it('drops a generic-category tag that Google resolved to an area', () => {
+  const result = filterSocialLinkEnrichedPlaces([
+    enrichedPlace({ name: 'Ajuda', kind: 'landmark', googleTypes: ['political', 'sublocality'] }),
+    enrichedPlace({ name: 'Convent of Christ', kind: 'landmark', googleTypes: ['establishment', 'point_of_interest'] }),
+  ])
+
+  expect(result.map((item) => item.name)).toEqual(['Convent of Christ'])
+})
+
 it('drops a name-only Google hit that could not classify the entry as a venue', () => {
   expect(filterSocialLinkEnrichedPlaces([
     enrichedPlace({ name: 'Alfama', googleNameOnly: true, googleTypes: [] }),

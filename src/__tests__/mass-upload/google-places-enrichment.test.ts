@@ -345,6 +345,22 @@ describe('GooglePlacesEnrichmentService', () => {
       expect(result.coords).toBeNull();
     });
 
+    it('flags a name-only lookup with no Google prediction as unverified', async () => {
+      (global.fetch as jest.Mock).mockResolvedValueOnce(
+        googleResponse({ predictions: [], status: 'ZERO_RESULTS' })
+      );
+
+      const place = makePlace({ name: 'Center of Portugal', city: null, country: null });
+      const promise = service.enrichPlaces([place], 'user-a', undefined, { allowNameOnly: true });
+      await jest.runAllTimersAsync();
+      const [result] = await promise;
+
+      expect(result.googleNameOnly).toBe(true);
+      expect(result.googleTypes).toEqual([]);
+      expect(result.googlePlaceId).toBeNull();
+      expect(result.coords).toBeNull();
+    });
+
     it('still enriches a located place when Google returns no types', async () => {
       const place = makePlace();
       mockFetchSequence(

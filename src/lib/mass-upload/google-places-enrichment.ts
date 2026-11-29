@@ -344,7 +344,13 @@ export class GooglePlacesEnrichmentService {
     result: GoogleEnrichmentResult | null,
     nameOnly = false
   ): PipelinePlace {
-    if (!result) return base;
+    if (!result) {
+      if (nameOnly) {
+        base.googleTypes = [];
+        base.googleNameOnly = true;
+      }
+      return base;
+    }
 
     if (nameOnly) {
       base.googleTypes = result.types ?? [];

@@ -86,11 +86,26 @@ it('classifies an inn tag as a hotel', () => {
   expect(result?.places[0]).toMatchObject({ kind: 'hotel' })
 })
 
-it('does not force-add TikTok area and address tags', () => {
+it('keeps a generic-category venue and attaches its street address', () => {
+  const result = withTikTokTaggedPlace(emptyExtraction, {
+    placeName: 'Hyatt Vivid Grand Island resort hotel',
+    placeAddress: 'Blvd. Kukulcan Km.16.5, Cancún, Q.R., Mexico',
+    placeCategory: 'Place and Address',
+  })
+  expect(result?.places).toHaveLength(1)
+  expect(result?.places[0]).toMatchObject({
+    name: 'Hyatt Vivid Grand Island resort hotel',
+    kind: 'landmark',
+    address: 'Blvd. Kukulcan Km.16.5, Cancún, Q.R., Mexico',
+    city: null,
+  })
+})
+
+it('does not force-add a TikTok area category tag', () => {
   const result = withTikTokTaggedPlace(emptyExtraction, {
     placeName: 'Ajuda',
     placeAddress: 'Ajuda, Lisbon, Portugal',
-    placeCategory: 'Place and Address',
+    placeCategory: 'District',
   })
   expect(result?.places).toEqual([])
 })

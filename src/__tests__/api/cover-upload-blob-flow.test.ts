@@ -332,7 +332,7 @@ describe('POST /api/blob/upload refuses keys and types the cover flow would neve
   it('returns the spend-limit copy instead of a generic failure', async () => {
     const limit = new SpendLimitError('limit', 'blob-bytes');
     (reserveSpend as jest.Mock).mockRejectedValueOnce(limit);
-    const pathname = coverBlobPathname(COLLECTION_ID, 'image/jpeg', '1700000000009')!;
+    const pathname = userPathname(coverBlobPathname(COLLECTION_ID, 'image/jpeg', '1700000000009')!);
 
     const res = await BLOB_UPLOAD_TOKEN(tokenRequest(pathname, 'image/jpeg') as never);
     const body = await res.json();

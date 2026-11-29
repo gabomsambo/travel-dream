@@ -92,7 +92,8 @@ function isBlobStoreUrl(url: string): boolean {
 }
 
 /**
- * Best-effort delete of a blob URL when no remaining row in this tenant references it.
+ * Best-effort delete of a blob URL when no remaining row in any tenant references it.
+ * `userId` is kept for call-site compatibility; the reference check is cross-tenant.
  */
 export async function releaseBlobIfUnreferenced(
   userId: string,

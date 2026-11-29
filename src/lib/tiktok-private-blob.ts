@@ -210,14 +210,15 @@ export type TikTokImportSweepOutcome =
   | { status: 'skipped'; reason: 'not_configured' };
 
 /**
- * Deletes every private object under one user's import prefix, whether or not
- * a row still names it.
+ * Deletes the private objects under one user's import prefix that no tenant
+ * row references.
  *
  * An import uploads its photos before it inserts the rows that reference
  * them, so a request killed in between leaves objects no row points at; the
  * URL lists collected from rows cannot see those. Listing the prefix can. The
- * store is asked only for this user's prefix, and anything it returns outside
- * that prefix is ignored rather than deleted.
+ * store is asked only for this user's prefix, anything it returns outside that
+ * prefix is ignored, and `getReferencedUrls` keeps objects another tenant still
+ * stores.
  */
 export async function deleteTikTokImportsForUser(
   userId: string,

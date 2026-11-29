@@ -9,6 +9,7 @@ jest.mock('@/db/schema', () => ({
   attachments: { placeId: {} },
   placesToCollections: { collectionId: {} },
   sourcesToPlaces: { sourceId: {} },
+  mergeLogs: { targetId: {} },
   places: {},
   collections: {},
   sources: {},

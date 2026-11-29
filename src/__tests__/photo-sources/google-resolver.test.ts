@@ -2,12 +2,13 @@
  * @jest-environment node
  */
 jest.mock('server-only', () => ({}));
+jest.mock('@/lib/spend-guard', () => ({ reserveSpend: jest.fn().mockResolvedValue(undefined) }));
 
 process.env.GOOGLE_PLACES_API_KEY = 'test-google-key';
 delete process.env.UPSTASH_REDIS_REST_URL;
 delete process.env.UPSTASH_REDIS_REST_TOKEN;
 
-import { resolveGooglePhoto } from '@/lib/photo-sources/google-resolver';
+import { resolveGooglePhoto, snapGooglePhotoWidth } from '@/lib/photo-sources/google-resolver';
 
 const EXPIRED = 'places/ChIJplace/photos/OLD';
 
@@ -27,6 +28,15 @@ beforeEach(() => {
 });
 
 describe('resolveGooglePhoto', () => {
+  it('snaps arbitrary widths to the nearest fixed size and rejects malformed names before fetching', async () => {
+    expect(snapGooglePhotoWidth(1)).toBe(256);
+    expect(snapGooglePhotoWidth(450)).toBe(640);
+    expect(snapGooglePhotoWidth(900)).toBe(640);
+    expect(snapGooglePhotoWidth(1600)).toBe(1920);
+    await expect(resolveGooglePhoto('places/id?fields=*#', 400)).resolves.toBeNull();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it('returns the photo URI for a live name without refreshing', async () => {
     (global.fetch as jest.Mock).mockResolvedValueOnce(res(200, { photoUri: 'https://lh3/live' }));
     await expect(resolveGooglePhoto('places/p/photos/x', 400)).resolves.toEqual({ photoUri: 'https://lh3/live' });

@@ -13,6 +13,7 @@ import { TIKTOK_REQUEST_TIMEOUT_MS, TIKTOK_USER_AGENT } from '@/lib/link-import/
 import { isTikTokPhotoImportStale } from '@/lib/link-import/tiktok-photo-import';
 import { dispatchProcessors } from '@/lib/mass-upload/dispatch';
 import { extensionForMimeType } from '@/lib/image-upload';
+import { reserveSpend } from '@/lib/spend-guard';
 import {
   deleteTikTokBlob,
   deleteTikTokPrivateBlobs,
@@ -287,6 +288,7 @@ export async function POST(
     for (let index = 0; index < images.length; index += 1) {
       const image = images[index];
       const filename = `@${handle}-${parsed.link.postId}-${index + 1}.${image.extension}`;
+      await reserveSpend('blob-bytes', user.id, image.bytes.byteLength);
       const blob = await putTikTokPrivateBlob(
         `${tikTokImportPrefix(user.id)}${parsed.link.postId}/${index + 1}.${image.extension}`,
         image.bytes,

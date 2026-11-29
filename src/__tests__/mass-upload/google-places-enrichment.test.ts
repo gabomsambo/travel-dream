@@ -12,6 +12,14 @@ const mockParseAddressComponents = jest.fn();
 jest.mock('@/lib/address-parser', () => ({
   parseAddressComponents: (...args: unknown[]) => mockParseAddressComponents(...args),
 }));
+jest.mock('@/lib/spend-guard', () => ({
+  reserveSpend: jest.fn().mockResolvedValue(undefined),
+  SpendLimitError: class SpendLimitError extends Error {},
+}));
+jest.mock('@/lib/redis-json-cache', () => ({
+  cacheKey: (_namespace: string, input: string) => input,
+  getOrLoadCachedJson: async (_key: string, _ttl: number, load: () => Promise<unknown>) => load(),
+}));
 
 // ── Import AFTER mock setup ────────────────────────────────────────────
 import {

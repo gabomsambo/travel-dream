@@ -12,6 +12,7 @@ jest.mock('@/lib/auth-helpers', () => ({
   requireAuthForApi: jest.fn(),
   isAuthError: jest.fn((error: unknown) => error instanceof Error && error.message === 'Unauthorized'),
 }));
+jest.mock('@/lib/spend-guard', () => ({ reserveSpend: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('@vercel/blob', () => ({
   put: jest.fn(),
   del: jest.fn().mockResolvedValue(undefined),

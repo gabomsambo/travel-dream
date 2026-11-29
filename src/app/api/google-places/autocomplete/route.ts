@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { GOOGLE_PLACES_LANGUAGE } from '@/lib/city-names';
+import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
 
 interface PlacePrediction {
   place_id: string;
@@ -19,12 +20,15 @@ interface AutocompleteResponse {
 
 export async function GET(request: NextRequest) {
   try {
-    await requireAuthForApi();
+    const user = await requireAuthForApi();
     const input = request.nextUrl.searchParams.get('input');
     const sessionToken = request.nextUrl.searchParams.get('sessionToken');
 
-    if (!input || input.length < 2) {
+    if (!input || input.length < 2 || input.length > 200) {
       return NextResponse.json({ predictions: [] });
+    }
+    if (!sessionToken || sessionToken.length > 128) {
+      return NextResponse.json({ error: 'sessionToken is required' }, { status: 400 });
     }
 
     const apiKey = process.env.GOOGLE_PLACES_API_KEY;
@@ -44,10 +48,9 @@ export async function GET(request: NextRequest) {
       language: GOOGLE_PLACES_LANGUAGE,
     });
 
-    if (sessionToken) {
-      params.append('sessiontoken', sessionToken);
-    }
+    params.append('sessiontoken', sessionToken);
 
+    await reserveSpend('places-autocomplete', user.id);
     const response = await fetch(
       `https://maps.googleapis.com/maps/api/place/autocomplete/json?${params}`
     );
@@ -76,6 +79,9 @@ export async function GET(request: NextRequest) {
   } catch (error) {
     if (isAuthError(error)) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+    if (error instanceof SpendLimitError) {
+      return NextResponse.json({ error: error.message }, { status: error.code === 'limit' ? 429 : 503 });
     }
     console.error('Error calling Google Places Autocomplete:', error);
     return NextResponse.json(

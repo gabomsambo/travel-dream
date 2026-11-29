@@ -321,7 +321,10 @@ async function refreshExistingLink(
       : {}),
     link: metaLink,
   };
-  if (requeue) nextMeta = metaWithoutCachedExtraction(nextMeta);
+  // Caption changes update the source context, but do not throw away a paid
+  // Gemini extraction. It remains valid for the same saved social post.
+  const captionChanged = Boolean(mergedCaption) && mergedCaption !== priorCaption;
+  if (requeue && !captionChanged) nextMeta = metaWithoutCachedExtraction(nextMeta);
 
   const nextUri = link.needsResolution
     ? existing.uri

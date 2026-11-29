@@ -2302,7 +2302,15 @@ export async function claimNextQueuedSource(
         eq(sourcesCurrentSchema.processingStatus, 'queued'),
         isClaimableNow(nowIso)
       ))
-      .orderBy(sourcesCurrentSchema.createdAt)
+      // Serve the user with the smallest remaining queued backlog first. FIFO
+      // alone lets one large account monopolize every claim until its whole
+      // batch finishes; this ordering gives smaller queues the next lane.
+      .orderBy(
+        sql`(SELECT COUNT(*) FROM sources AS queue_load
+          WHERE queue_load.user_id = ${sourcesCurrentSchema.userId}
+            AND queue_load.processing_status = 'queued') ASC`,
+        sourcesCurrentSchema.createdAt,
+      )
       .limit(candidateLimit);
 
     for (const candidate of candidates) {

@@ -1,5 +1,7 @@
 import 'server-only';
 import { Redis } from '@upstash/redis';
+import { reserveSpend } from '@/lib/spend-guard';
+import { GOOGLE_PHOTO_NAME_RE } from '@/lib/google-photo-name';
 
 const PLACES_BASE = 'https://places.googleapis.com/v1/';
 const MEDIA_BASE = 'https://places.googleapis.com/v1/';
@@ -42,8 +44,17 @@ export interface ResolvedGooglePhoto {
 }
 
 type MediaResult = { photoUri: string } | { expired: true } | { failed: true };
+const PHOTO_WIDTHS = [256, 640, 1200, 1920] as const;
 
-async function fetchMedia(photoName: string, maxWidthPx: number, apiKey: string): Promise<MediaResult> {
+export function snapGooglePhotoWidth(width: number): (typeof PHOTO_WIDTHS)[number] {
+  return PHOTO_WIDTHS.reduce((closest, candidate) =>
+    Math.abs(candidate - width) < Math.abs(closest - width) ? candidate : closest,
+  PHOTO_WIDTHS[0]);
+}
+
+async function fetchMedia(photoName: string, maxWidthPx: number, apiKey: string, userId: string): Promise<MediaResult> {
+  if (!GOOGLE_PHOTO_NAME_RE.test(photoName)) return { failed: true };
+  await reserveSpend('places-photo', userId);
   const url = `${MEDIA_BASE}${photoName}/media?maxWidthPx=${maxWidthPx}&skipHttpRedirect=true`;
   try {
     const res = await fetch(url, {
@@ -110,7 +121,10 @@ export async function resolveGooglePhoto(
   photoName: string,
   maxWidthPx: number = 1200,
   preferredAuthorUri?: string,
+  userId = 'system:photo-resolve',
 ): Promise<ResolvedGooglePhoto | null> {
+  if (!GOOGLE_PHOTO_NAME_RE.test(photoName)) return null;
+  maxWidthPx = snapGooglePhotoWidth(maxWidthPx);
   const apiKey = process.env.GOOGLE_PLACES_API_KEY;
   if (!apiKey) return null;
 
@@ -126,7 +140,7 @@ export async function resolveGooglePhoto(
     }
   }
 
-  const media = await fetchMedia(photoName, maxWidthPx, apiKey);
+  const media = await fetchMedia(photoName, maxWidthPx, apiKey, userId);
   let photoUri: string;
   let refreshed: RefreshedGooglePhoto | undefined;
 
@@ -134,8 +148,8 @@ export async function resolveGooglePhoto(
     photoUri = media.photoUri;
   } else if ('expired' in media) {
     const fresh = await refreshPhoto(photoName, apiKey, preferredAuthorUri);
-    if (!fresh) return null;
-    const retry = await fetchMedia(fresh.name, maxWidthPx, apiKey);
+    if (!fresh || !GOOGLE_PHOTO_NAME_RE.test(fresh.name)) return null;
+    const retry = await fetchMedia(fresh.name, maxWidthPx, apiKey, userId);
     if (!('photoUri' in retry)) return null;
     photoUri = retry.photoUri;
     refreshed = fresh;

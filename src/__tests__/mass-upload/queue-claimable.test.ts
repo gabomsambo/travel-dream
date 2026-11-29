@@ -50,10 +50,10 @@ async function applyMigrations(): Promise<void> {
   }
 }
 
-async function queueSource(id: string, nextAttemptAt: string | null): Promise<void> {
+async function queueSource(id: string, nextAttemptAt: string | null, userId = 'user_queue'): Promise<void> {
   await testDb!.insert(sourcesCurrentSchema).values({
     id,
-    userId: 'user_queue',
+    userId,
     type: 'screenshot',
     uri: `https://store.public.blob.vercel-storage.com/${id}.jpg`,
     processingStatus: 'queued',
@@ -72,6 +72,9 @@ beforeAll(async () => {
   await applyMigrations();
   await client.execute(
     `INSERT INTO users (id, email, created_at, updated_at) VALUES ('user_queue', 'queue@example.com', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`
+  );
+  await client.execute(
+    `INSERT INTO users (id, email, created_at, updated_at) VALUES ('user_queue_2', 'queue2@example.com', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`
   );
   testDb = drizzle(client, { schema });
 });
@@ -153,5 +156,17 @@ describe('a queue with no backoff set', () => {
 
     const attempt = await claimNextQueuedSource('w:lease');
     expect(attempt.source?.id).toBe('src_a');
+  });
+
+  it('gives a smaller user backlog the next claim ahead of one large account batch', async () => {
+    for (let index = 0; index < 5; index += 1) {
+      await queueSource(`src_large_${index}`, null, 'user_queue');
+    }
+    await queueSource('src_small_0', null, 'user_queue_2');
+
+    const attempt = await claimNextQueuedSource('w:lease');
+
+    expect(attempt.source?.id).toBe('src_small_0');
+    expect(attempt.source?.userId).toBe('user_queue_2');
   });
 });

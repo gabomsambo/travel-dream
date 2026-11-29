@@ -135,7 +135,7 @@ describe('POST /api/inbox/links', () => {
     expect(await readCell("SELECT count(*) FROM sources WHERE user_id = ? AND type = 'url'", [ALICE.id])).toBe(1);
   });
 
-  it('merges a new caption onto a completed duplicate and requeues extraction', async () => {
+  it('merges a new caption onto a completed duplicate, requeues, and keeps its paid extraction cache', async () => {
     const first = await (await save(CANONICAL_VIDEO)).json() as { sourceId: string };
     await databaseExec(
       `UPDATE sources SET processing_status = ?, meta = ? WHERE id = ?`,
@@ -167,7 +167,7 @@ describe('POST /api/inbox/links', () => {
     expect(String(await readCell('SELECT ocr_text FROM sources WHERE id = ?', [first.sourceId]))).toContain('Manteigaria in Lisbon');
     const meta = await jsonMeta(first.sourceId);
     expect(meta.link.captionText).toBe('Try Manteigaria in Lisbon');
-    expect(meta.massUpload?.extraction).toBeUndefined();
+    expect(meta.massUpload?.extraction).toEqual({ places: [] });
     expect(dispatchProcessors).toHaveBeenCalled();
   });
 
@@ -527,7 +527,7 @@ describe('POST /api/inbox/links', () => {
     expect(dispatchProcessors).toHaveBeenCalled();
   });
 
-  it('clears a stale queued extraction cache when a new caption is pasted', async () => {
+  it('keeps a queued extraction cache when a new caption is pasted', async () => {
     const first = await (await save(CANONICAL_VIDEO)).json() as { sourceId: string };
     await databaseExec(
       `UPDATE sources SET processing_status = ?, meta = ? WHERE id = ?`,
@@ -560,7 +560,7 @@ describe('POST /api/inbox/links', () => {
     expect(String(await readCell('SELECT ocr_text FROM sources WHERE id = ?', [first.sourceId]))).toContain('Manteigaria in Lisbon');
     const meta = await jsonMeta(first.sourceId);
     expect(meta.link.captionText).toBe('Try Manteigaria in Lisbon');
-    expect(meta.massUpload?.extraction).toBeUndefined();
+    expect(meta.massUpload?.extraction).toEqual({ places: [] });
     expect(dispatchProcessors).toHaveBeenCalled();
   });
 

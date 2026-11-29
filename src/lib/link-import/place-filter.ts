@@ -71,28 +71,51 @@ export function isSpecificSocialLinkPlace(place: {
     .some((value) => key === normalizedLocation(value));
 }
 
-export function selectTikTokPhotoPlace<T extends {
+/**
+ * The post's known venues, specific ones only, tagged place first and then the
+ * post's extraction order. The first entry is the slide fallback.
+ */
+export function selectTikTokPhotoPlaces<T extends {
   id: string;
   name: string;
   kind?: string | null;
   city?: string | null;
   admin?: string | null;
   country?: string | null;
-}>(places: T[], taggedPlaceName: string | null | undefined, extractedNames: string[]): T | null {
+}>(places: T[], taggedPlaceName: string | null | undefined, extractedNames: string[]): T[] {
   const candidates = places.filter(isSpecificSocialLinkPlace);
-  if (candidates.length === 0) return null;
+  if (candidates.length === 0) return [];
+  const ordered: T[] = [];
+  const add = (place: T | undefined) => {
+    if (place && !ordered.includes(place)) ordered.push(place);
+  };
   const taggedKey = taggedPlaceName ? normalizedLocation(taggedPlaceName) : '';
-  if (taggedKey) {
-    const tagged = candidates.find((place) => normalizedLocation(place.name) === taggedKey);
-    if (tagged) return tagged;
+  if (taggedKey) add(candidates.find((place) => normalizedLocation(place.name) === taggedKey));
+  for (const name of extractedNames) {
+    const key = normalizedLocation(name);
+    if (key) add(candidates.find((place) => normalizedLocation(place.name) === key));
   }
+  for (const place of candidates) add(place);
+  return ordered;
+}
+
+/**
+ * The one known place a carousel slide depicts, by the slide's own read. An
+ * unmatched slide falls back to the post's first known place (tagged, else the
+ * post's main place).
+ */
+export function selectTikTokPhotoPlaceForSlide<T extends { name: string }>(
+  knownPlaces: T[],
+  extractedNames: string[],
+): T | null {
+  if (knownPlaces.length === 0) return null;
   for (const name of extractedNames) {
     const key = normalizedLocation(name);
     if (!key) continue;
-    const extracted = candidates.find((place) => normalizedLocation(place.name) === key);
-    if (extracted) return extracted;
+    const match = knownPlaces.find((place) => normalizedLocation(place.name) === key);
+    if (match) return match;
   }
-  return candidates[0];
+  return knownPlaces[0];
 }
 
 /** Filter extraction-only geography before it can reach Google or place deduplication. */
@@ -110,4 +133,15 @@ export function isGoogleAreaResult(types: string[] | undefined): boolean {
 
 export function filterSocialLinkEnrichedPlaces(places: PipelinePlace[]): PipelinePlace[] {
   return places.filter((place) => !isGoogleAreaResult(place.googleTypes));
+}
+
+/**
+ * Keep the extraction entries whose Google result was not an area, so the
+ * cached pre-filter list cannot outlive the places it failed to become.
+ */
+export function filterSocialLinkExtractedPlaces(
+  extracted: GeminiExtractedPlace[],
+  enriched: PipelinePlace[],
+): GeminiExtractedPlace[] {
+  return extracted.filter((_, index) => !isGoogleAreaResult(enriched[index]?.googleTypes));
 }

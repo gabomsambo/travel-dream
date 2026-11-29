@@ -721,6 +721,44 @@ describe('POST /api/inbox/links', () => {
     expect(dispatchProcessors).toHaveBeenCalled();
   });
 
+  it('clears a stale cached area when a new caption retries a failed source', async () => {
+    const instagramUrl = 'https://www.instagram.com/p/C8abcDEFghi/';
+    const first = await (await save(instagramUrl)).json() as { sourceId: string };
+    await databaseExec(
+      `UPDATE sources SET processing_status = ?, meta = ? WHERE id = ?`,
+      [
+        'failed',
+        JSON.stringify({
+          platform: 'instagram',
+          link: {
+            originalUrl: instagramUrl,
+            canonicalUrl: instagramUrl,
+            platform: 'instagram',
+            kind: 'instagram-post',
+            postId: 'C8abcDEFghi',
+            needsResolution: false,
+            resolution: { status: 'not-needed' },
+            providers: [],
+          },
+          massUpload: {
+            extraction: { places: [{ name: 'Alfama', kind: 'landmark', city: null, country: null, admin: null }] },
+            extractedAt: '2026-11-29T00:00:00.000Z',
+          },
+        }),
+        first.sourceId,
+      ],
+    );
+
+    (dispatchProcessors as jest.Mock).mockClear();
+    const response = await save(instagramUrl, 'Convent of Christ in Tomar');
+    const body = await response.json() as { sourceId: string; duplicate: boolean };
+    expect(body).toMatchObject({ sourceId: first.sourceId, duplicate: true });
+    expect(await readCell('SELECT processing_status FROM sources WHERE id = ?', [first.sourceId])).toBe('queued');
+    expect((await jsonMeta(first.sourceId)).massUpload?.extraction).toBeUndefined();
+    expect((await jsonMeta(first.sourceId)).link.captionText).toBe('Convent of Christ in Tomar');
+    expect(dispatchProcessors).toHaveBeenCalled();
+  });
+
   it('updates a caption in place on a completed source that already has places', async () => {
     const first = await (await save(CANONICAL_VIDEO)).json() as { sourceId: string };
     const now = new Date().toISOString();

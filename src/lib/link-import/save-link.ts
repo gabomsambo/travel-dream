@@ -346,8 +346,12 @@ async function refreshExistingLink(
     link: metaLink,
   };
   // Caption changes update the source context. Keep paid work only when it
-  // actually found a place; an empty result is what a caption retry must clear.
-  if (!hasRetainedExtraction) nextMeta = metaWithoutCachedExtraction(nextMeta);
+  // actually found a place; a new caption on a source with no linked place is
+  // what a retry must re-read, so its cached extraction is cleared too.
+  const captionChanged = Boolean(mergedCaption) && mergedCaption !== priorCaption;
+  if (!hasRetainedExtraction || (requeue && captionChanged && !hasPlaces)) {
+    nextMeta = metaWithoutCachedExtraction(nextMeta);
+  }
 
   const nextUri = link.needsResolution
     ? existing.uri

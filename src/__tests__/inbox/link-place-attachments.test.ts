@@ -124,11 +124,15 @@ describe('createPlacesFromPipeline link attachments', () => {
     )).toBe(SCREENSHOT_URL);
   });
 
-  it('attaches a carousel to one place and gives the first slide the cover only when empty', async () => {
+  it('attaches each slide to the place it depicts and gives the first slide the cover only when empty', async () => {
     const now = new Date().toISOString();
     await execute(
       `INSERT INTO places (id,user_id,name,kind,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`,
       ['plc_carousel', ALICE.id, 'Hotel Aurora', 'hotel', 'inbox', now, now],
+    );
+    await execute(
+      `INSERT INTO places (id,user_id,name,kind,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`,
+      ['plc_other', ALICE.id, 'Manteigaria', 'cafe', 'inbox', now, now],
     );
     const insertPhoto = async (id: string, uri: string, index: number) => execute(
       `INSERT INTO sources (id,user_id,type,uri,processing_status,meta,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)`,
@@ -146,19 +150,21 @@ describe('createPlacesFromPipeline link attachments', () => {
     await insertPhoto('src_carousel_second', 'https://private.example.test/slide-2.jpg', 1);
     await insertPhoto('src_carousel_first', 'https://private.example.test/slide-1.jpg', 0);
 
-    await createPlacesFromPipeline([], 'src_carousel_second', ALICE.id);
-    await createPlacesFromPipeline([], 'src_carousel_first', ALICE.id);
+    await createPlacesFromPipeline([pipelinePlace({ name: 'Manteigaria' })], 'src_carousel_second', ALICE.id);
+    await createPlacesFromPipeline([pipelinePlace({ name: 'Hotel Aurora' })], 'src_carousel_first', ALICE.id);
 
     expect(await execute(`SELECT place_id FROM sources_to_places WHERE source_id = ?`, ['src_carousel_first'])).toMatchObject({
       rows: [{ place_id: 'plc_carousel' }],
     });
     expect(await execute(`SELECT place_id FROM sources_to_places WHERE source_id = ?`, ['src_carousel_second'])).toMatchObject({
-      rows: [{ place_id: 'plc_carousel' }],
+      rows: [{ place_id: 'plc_other' }],
     });
     expect(await execute(`SELECT uri FROM attachments WHERE place_id = ? AND is_primary = 1`, ['plc_carousel'])).toMatchObject({
       rows: [{ uri: 'https://private.example.test/slide-1.jpg' }],
     });
-    expect(await readCell(`SELECT count(*) FROM attachments WHERE place_id = 'plc_other'`)).toBe(0);
+    expect(await execute(`SELECT uri FROM attachments WHERE place_id = ?`, ['plc_other'])).toMatchObject({
+      rows: [{ uri: 'https://private.example.test/slide-2.jpg' }],
+    });
   });
 
   it('preserves an existing primary photo when a carousel is imported', async () => {

@@ -118,11 +118,7 @@ export async function getInboxLinkItems(userId: string): Promise<InboxLinkItem[]
       ...(source.meta?.massUpload?.outcome?.linked ?? []).map((place) => place.placeId),
     ]);
     const livePlaceIds = new Set(linkedPlaces.map((place) => place.id));
-    const extraction: unknown = source.meta?.massUpload?.extraction;
-    const extractionPlaces = extraction && typeof extraction === 'object' && 'places' in extraction
-      ? extraction.places
-      : null;
-    const hasFoundPlaces = linkedPlaces.length > 0 || (Array.isArray(extractionPlaces) && extractionPlaces.length > 0);
+    const hasFoundPlaces = linkedPlaces.length > 0;
     const waitingOnRead = ['uploaded', 'queued', 'extracting', 'enriching', 'stalled'].includes(source.processingStatus ?? 'pending');
     const hasHelpfulContext = Boolean(
       link.captionText?.trim() || details?.caption?.trim() || title?.trim() || placeName?.trim()

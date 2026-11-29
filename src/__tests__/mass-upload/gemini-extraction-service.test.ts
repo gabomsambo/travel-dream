@@ -131,6 +131,31 @@ describe('GeminiExtractionService', () => {
     expect(request.contents[0].parts[0].text).toContain('Ajuda Botanical Garden');
   });
 
+  it('drops raw area kinds from saved text before the kind taxonomy coerces them', async () => {
+    mockGenerateContent.mockResolvedValue(
+      createGeminiResponse([
+        { ...validPlace, name: 'Algarve', kind: 'region', city: null, country: null },
+        { ...validPlace, name: 'Alfama', kind: 'district', city: 'Lisbon' },
+        { ...validPlace, name: 'Portugal', kind: 'country', city: null, country: null },
+        { ...validPlace, name: 'Manteigaria', kind: 'cafe', city: 'Lisbon' },
+      ]),
+    );
+
+    const result = await service.extractFromText('weekend in Alfama', 'tiktok', 'user-a');
+
+    expect(result.places.map((place) => place.name)).toEqual(['Manteigaria']);
+  });
+
+  it('keeps area kinds on the screenshot path', async () => {
+    mockGenerateContent.mockResolvedValue(
+      createGeminiResponse([{ ...validPlace, name: 'Lisbon', kind: 'city', city: 'Lisbon' }]),
+    );
+
+    const result = await service.extractFromImage(pngBuffer, 'test.png', 'user-a');
+
+    expect(result.places[0]).toMatchObject({ name: 'Lisbon', kind: 'city' });
+  });
+
   it('extracts only explicit place names from saved text context', async () => {
     mockGenerateContent.mockResolvedValue(createGeminiResponse([validPlace]));
     const result = await service.extractFromText(

@@ -1,6 +1,7 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { PLACE_KINDS } from '@/types/database';
 import type { GeminiExtractedPlace, GeminiExtractionResult, ImageContext } from '@/types/extraction-pipeline';
+import { AREA_KINDS } from '@/lib/link-import/place-filter';
 import { reserveSpend } from '@/lib/spend-guard';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -224,7 +225,7 @@ export class GeminiExtractionService {
         const rawText = this.stripMarkdownFences(result.response.text().trim());
         const parsed = this.parseResponse(rawText);
         return {
-          places: this.normalizePlaces(parsed.places),
+          places: this.normalizePlaces(parsed.places, true),
           imageContext: this.normalizeImageContext(parsed.imageContext),
           rawResponse: rawText,
           extractionTimeMs: Date.now() - startTime,
@@ -284,7 +285,7 @@ export class GeminiExtractionService {
    * Coerce and bound a paid response instead of rejecting it. One over-long or
    * off-taxonomy field must not discard the good places alongside it.
    */
-  private normalizePlaces(raw: unknown[]): GeminiExtractedPlace[] {
+  private normalizePlaces(raw: unknown[], dropAreaKinds = false): GeminiExtractedPlace[] {
     const kindSet = new Set<string>(PLACE_KINDS);
     const places: GeminiExtractedPlace[] = [];
     for (const entry of raw.slice(0, MAX_EXTRACTED_PLACES)) {
@@ -292,6 +293,7 @@ export class GeminiExtractionService {
       const p = entry as Record<string, unknown>;
       const name = this.boundedText(p.name, MAX_NAME_LENGTH);
       if (!name) continue;
+      if (dropAreaKinds && typeof p.kind === 'string' && AREA_KINDS.has(p.kind.trim().toLowerCase())) continue;
       places.push({
         name,
         kind: (typeof p.kind === 'string' && kindSet.has(p.kind) ? p.kind : 'landmark') as GeminiExtractedPlace['kind'],

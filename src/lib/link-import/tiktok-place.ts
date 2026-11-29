@@ -1,5 +1,6 @@
 import type { GeminiExtractionResult } from '@/types/extraction-pipeline'
 import type { LinkDetails } from '@/types/link-import'
+import { AREA_KINDS } from '@/lib/link-import/place-filter'
 
 function taggedVenueKind(category: string | undefined): GeminiExtractionResult['places'][number]['kind'] | null {
   const value = category?.toLocaleLowerCase() ?? ''
@@ -69,16 +70,3 @@ export function withTikTokTaggedPlace(
     }],
   }
 }
-
-const AREA_KINDS = new Set([
-  'city',
-  'neighborhood',
-  'district',
-  'region',
-  'county',
-  'province',
-  'state',
-  'country',
-  'locality',
-  'administrative_area',
-]);

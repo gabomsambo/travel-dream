@@ -508,11 +508,18 @@ async function runPipeline(
   signal.throwIfAborted();
   const candidates = knownPhotoPlaceIds.length > 0
     ? []
-    : await getGooglePlacesEnrichmentService().enrichPlaces(
-        extraction?.places ?? [],
-        source.userId,
-        signal
-      );
+    : source.type === 'url'
+      ? await getGooglePlacesEnrichmentService().enrichPlaces(
+          extraction?.places ?? [],
+          source.userId,
+          signal,
+          { allowNameOnly: true }
+        )
+      : await getGooglePlacesEnrichmentService().enrichPlaces(
+          extraction?.places ?? [],
+          source.userId,
+          signal
+        );
   const enrichedPlaces = source.type === 'url'
     ? filterSocialLinkEnrichedPlaces(candidates)
     : candidates;

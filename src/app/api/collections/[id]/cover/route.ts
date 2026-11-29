@@ -31,7 +31,7 @@ export async function DELETE(
 
     await updateCollection(collectionId, { coverImageUrl: null }, user.id);
 
-    await releaseOwnedCoverBlob(previousCoverUrl, collectionId, '[Cover Delete]');
+    await releaseOwnedCoverBlob(previousCoverUrl, collectionId, user.id, '[Cover Delete]');
 
     return NextResponse.json({
       status: 'success',

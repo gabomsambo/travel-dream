@@ -47,12 +47,15 @@ jest.mock('@/lib/db-queries', () => ({
 jest.mock('@/lib/db-mutations', () => ({
   updateCollection: jest.fn(),
 }));
+jest.mock('@/lib/shared-blob', () => ({
+  releaseBlobIfUnreferencedByAnyTenant: jest.fn().mockResolvedValue(undefined),
+}));
 
 jest.mock('@vercel/blob', () => ({
   del: jest.fn().mockResolvedValue(undefined),
 }));
 
-import { POST as BLOB_UPLOAD_TOKEN } from '@/app/api/blob/upload/route';
+import { GET as BLOB_UPLOAD_PREFIX, POST as BLOB_UPLOAD_TOKEN } from '@/app/api/blob/upload/route';
 import { POST as COVER_BLOB_COMPLETE } from '@/app/api/collections/[id]/cover/blob-complete/route';
 import { DELETE as COVER_DELETE } from '@/app/api/collections/[id]/cover/route';
 import { coverBlobPathname } from '@/lib/image-upload';
@@ -61,15 +64,19 @@ import { getCollectionById } from '@/lib/db-queries';
 import { updateCollection } from '@/lib/db-mutations';
 import { del } from '@vercel/blob';
 import { reserveSpend } from '@/lib/spend-guard';
+import { userBlobPrefix } from '@/lib/blob-ownership';
+import { releaseBlobIfUnreferencedByAnyTenant } from '@/lib/shared-blob';
 
 const mockRequireAuth = requireAuthForApi as jest.Mock;
 const mockGetCollection = getCollectionById as jest.Mock;
 const mockUpdateCollection = updateCollection as jest.Mock;
 const mockDel = del as jest.Mock;
+const mockReleaseBlob = releaseBlobIfUnreferencedByAnyTenant as jest.Mock;
 
 const USER = { id: 'user_owner', email: 'owner@example.test', name: 'Owner', image: null };
 const COLLECTION_ID = 'col_cover_flow';
 const STORE_HOST = 'https://teststore.public.blob.vercel-storage.com';
+const userPathname = (pathname: string) => `${userBlobPrefix(USER.id)}${pathname}`;
 const UPLOADS_DIR = path.join(process.cwd(), 'public', 'uploads');
 
 /** In-memory stand-in for the collections row this flow reads and writes. */
@@ -192,9 +199,13 @@ describe('collection cover upload lands on Vercel Blob, never on local disk', ()
   it('walks the whole browser flow and writes nothing to the filesystem', async () => {
     const file = { name: 'my-holiday-snap.JPEG', type: 'image/jpeg', size: 84_213 };
 
-    // 1. Client derives the blob key from the MIME type, never from file.name.
-    const pathname = coverBlobPathname(COLLECTION_ID, file.type, '1700000000000')!;
-    expect(pathname).toBe(`collections/${COLLECTION_ID}/cover-1700000000000.jpg`);
+    // 1. Client derives a relative cover key from MIME, then adds the server-issued user prefix.
+    const relativePathname = coverBlobPathname(COLLECTION_ID, file.type, '1700000000000')!;
+    expect(relativePathname).toBe(`collections/${COLLECTION_ID}/cover-1700000000000.jpg`);
+    const prefixRes = await BLOB_UPLOAD_PREFIX();
+    const { prefix } = await prefixRes.json();
+    expect(prefix).toBe(userBlobPrefix(USER.id));
+    const pathname = `${prefix}${relativePathname}`;
 
     // 2. Server mints a client upload token for that key.
     const tokenRes = await BLOB_UPLOAD_TOKEN(tokenRequest(pathname, file.type) as never);
@@ -202,6 +213,7 @@ describe('collection cover upload lands on Vercel Blob, never on local disk', ()
     expect(tokenRes.status).toBe(200);
     expect(tokenBody.type).toBe('blob.generate-client-token');
     expect(typeof tokenBody.clientToken).toBe('string');
+    expect(reserveSpend).toHaveBeenCalledWith('blob-uploads', USER.id);
     expect(reserveSpend).toHaveBeenCalledWith('blob-bytes', USER.id, 10 * 1024 * 1024);
 
     // 3. Browser PUTs straight to the blob store (no bytes through our server).
@@ -253,7 +265,7 @@ describe('collection cover upload lands on Vercel Blob, never on local disk', ()
       ? fsSync.readdirSync(path.join(UPLOADS_DIR)).sort()
       : null;
 
-    const pathname = coverBlobPathname(COLLECTION_ID, 'image/png', '1700000000001')!;
+    const pathname = userPathname(coverBlobPathname(COLLECTION_ID, 'image/png', '1700000000001')!);
     const blobUrl = putToBlobStore(pathname, { size: 1024, type: 'image/png' });
     await COVER_BLOB_COMPLETE(
       jsonRequest(
@@ -277,7 +289,7 @@ describe('collection cover upload lands on Vercel Blob, never on local disk', ()
     const previous = `${STORE_HOST}/collections/${COLLECTION_ID}/cover-1700000000000.jpg`;
     collectionRow.coverImageUrl = previous;
 
-    const pathname = coverBlobPathname(COLLECTION_ID, 'image/webp', '1700000000002')!;
+    const pathname = userPathname(coverBlobPathname(COLLECTION_ID, 'image/webp', '1700000000002')!);
     const blobUrl = putToBlobStore(pathname, { size: 2048, type: 'image/webp' });
 
     await COVER_BLOB_COMPLETE(
@@ -289,7 +301,7 @@ describe('collection cover upload lands on Vercel Blob, never on local disk', ()
     );
 
     expect(collectionRow.coverImageUrl).toBe(blobUrl);
-    expect(mockDel).toHaveBeenCalledWith(previous);
+    expect(mockReleaseBlob).toHaveBeenCalledWith(previous, {}, '[Cover Blob Complete]');
     expect(fsWrites).toEqual([]);
   });
 
@@ -320,8 +332,8 @@ describe('POST /api/blob/upload refuses keys and types the cover flow would neve
     const res = await BLOB_UPLOAD_TOKEN(tokenRequest(pathname, 'image/jpeg') as never);
     const body = await res.json();
 
-    expect(res.status).toBe(500);
-    expect(body.error).toBe('Invalid upload path');
+    expect(res.status).toBe(400);
+    expect(body.error).toBe('Upload could not be authorized');
     expect(body.clientToken).toBeUndefined();
   });
 

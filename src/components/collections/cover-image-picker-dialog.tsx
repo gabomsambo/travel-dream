@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/adapters/button";
 import { Loader2, Upload, Image as ImageIcon, Check } from 'lucide-react';
 import { upload } from '@vercel/blob/client';
+import { prefixUserBlobPathname } from '@/lib/blob-upload-client';
 import { PrivateImage } from '@/components/private-image';
 import { cn } from '@/lib/utils';
 import {
@@ -94,8 +95,8 @@ export function CoverImagePickerDialog({
   const handleFileSelect = async (file: File) => {
     // The blob key's extension comes from the allow-listed MIME type, never from
     // file.name — see src/lib/image-upload.ts.
-    const pathname = coverBlobPathname(collectionId, file.type, `${Date.now()}`);
-    if (!pathname) {
+    const relativePathname = coverBlobPathname(collectionId, file.type, `${Date.now()}`);
+    if (!relativePathname) {
       setSubmitError(IMAGE_TYPE_REJECTED_MESSAGE);
       return;
     }
@@ -108,6 +109,7 @@ export function CoverImagePickerDialog({
     setSubmitError(null);
     setIsUploading(true);
     try {
+      const pathname = await prefixUserBlobPathname(relativePathname);
       // Upload straight to Vercel Blob, then persist the URL — same pattern as
       // the screenshot and photo uploaders.
       const blob = await upload(pathname, file, {

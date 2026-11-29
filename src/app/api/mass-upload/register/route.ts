@@ -13,7 +13,11 @@ import { sourcesCurrentSchema } from '@/db/schema/sources-current';
 import { eq, and, sql, ne, isNotNull } from 'drizzle-orm';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { withTransaction, generateSourceId } from '@/lib/db-utils';
-import { isAllowedBlobUrl, BLOB_URL_REJECTED_MESSAGE } from '@/lib/blob-url';
+import { BLOB_URL_REJECTED_MESSAGE } from '@/lib/blob-url';
+import { isUserBlobUrl, MAX_BLOB_UPLOAD_BYTES } from '@/lib/blob-ownership';
+import { BlobResponseTooLargeError } from '@/lib/blob-fetch';
+import { createBlobFetchSignal, fetchBlobResponse, readResponseBufferWithinLimit } from '@/lib/blob-fetch';
+import { QUEUE_CONFIG } from '@/lib/mass-upload/queue-config';
 import { releaseBlobIfUnreferencedByAnyTenant } from '@/lib/shared-blob';
 import { dispatchProcessors } from '@/lib/mass-upload/dispatch';
 
@@ -111,7 +115,7 @@ export async function POST(request: NextRequest) {
     const { sessionId, blobUrl, originalName, fileSize, mimeType } = parsed.data;
 
     // Pin the caller-supplied URL to the blob store before it is fetched or stored
-    if (!isAllowedBlobUrl(blobUrl)) {
+    if (!isUserBlobUrl(blobUrl, user.id)) {
       return NextResponse.json(
         { status: 'error', message: BLOB_URL_REJECTED_MESSAGE },
         { status: 400 }
@@ -137,17 +141,26 @@ export async function POST(request: NextRequest) {
     // Compute real SHA-1 content hash from blob
     let sha1Hash: string;
     try {
-      const blobResponse = await fetch(blobUrl);
+      const blobResponse = await fetchBlobResponse(
+        blobUrl,
+        createBlobFetchSignal(QUEUE_CONFIG.blobFetchTimeoutMs),
+      );
       if (!blobResponse.ok) {
         return NextResponse.json(
           { status: 'error', message: `Failed to fetch blob for hashing: ${blobResponse.status}` },
           { status: 502 }
         );
       }
-      const blobBuffer = Buffer.from(await blobResponse.arrayBuffer());
+      const blobBuffer = await readResponseBufferWithinLimit(blobResponse, MAX_BLOB_UPLOAD_BYTES);
       sha1Hash = crypto.createHash('sha1').update(blobBuffer).digest('hex');
     } catch (hashError) {
-      console.error('[Register] Hash computation failed:', hashError);
+      if (hashError instanceof BlobResponseTooLargeError) {
+        return NextResponse.json(
+          { status: 'error', message: 'Uploaded image exceeds the size limit' },
+          { status: 413 },
+        );
+      }
+      console.error('[Register] Hash computation failed');
       // Fallback: use random hash (don't block upload on hash failure)
       sha1Hash = `fallback_${crypto.randomUUID()}`;
     }
@@ -340,7 +353,7 @@ export async function POST(request: NextRequest) {
     if (isAuthError(error)) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
-    console.error('[Mass Upload Register] Error:', error);
+    console.error('[Mass Upload Register] Request failed');
     return NextResponse.json(
       { status: 'error', message: error instanceof Error ? error.message : 'Failed to register upload', timestamp: new Date().toISOString() },
       { status: 500 }

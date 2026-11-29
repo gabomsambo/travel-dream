@@ -54,8 +54,8 @@ export async function DELETE(
           '[DELETE attachment]'
         );
       }
-    } catch (cleanupError) {
-      console.warn('[DELETE attachment] Failed to release blobs:', cleanupError);
+    } catch {
+      console.warn('[DELETE attachment] Failed to release blobs');
     }
 
     return NextResponse.json({ success: true });

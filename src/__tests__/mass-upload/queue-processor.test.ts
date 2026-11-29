@@ -107,14 +107,16 @@ class StreamResponse {
   status: number;
   ok: boolean;
   headers: { get: (name: string) => string | null };
+  body: ReadableStream<Uint8Array>;
 
   constructor(
-    private readonly body: ReadableStream<Uint8Array>,
+    body: ReadableStream<Uint8Array>,
     init: { status: number; headers: Record<string, string> },
   ) {
     this.status = init.status;
     this.ok = init.status >= 200 && init.status < 300;
     this.headers = { get: (name) => init.headers[name.toLowerCase()] ?? null };
+    this.body = body;
   }
 
   async arrayBuffer(): Promise<ArrayBuffer> {
@@ -160,8 +162,13 @@ function okImageResponse() {
   return {
     ok: true,
     status: 200,
-    headers: { get: () => '1024' },
-    arrayBuffer: async () => new ArrayBuffer(8),
+    headers: { get: () => '8' },
+    body: new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(8));
+        controller.close();
+      },
+    }),
   };
 }
 
@@ -181,7 +188,9 @@ describe('processQueue', () => {
     mockExtractFromImage.mockResolvedValue(createMockExtractionResult());
     mockExtractFromText.mockResolvedValue(createMockExtractionResult());
     mockEnrichPlaces.mockResolvedValue([createMockPipelinePlace()]);
-    global.fetch = jest.fn().mockResolvedValue(okImageResponse()) as unknown as typeof fetch;
+    // Every lane consumes its own stream; reusing one Response locks the body
+    // after the first screenshot and makes another lane fail spuriously.
+    global.fetch = jest.fn().mockImplementation(async () => okImageResponse()) as unknown as typeof fetch;
   });
 
   // ── The core distinction ─────────────────────────────────────────────
@@ -885,6 +894,10 @@ describe('processQueue', () => {
 
     expect(mockInterruption).toHaveBeenCalledTimes(1);
     expect(mockFailure).not.toHaveBeenCalled();
+    expect(global.fetch).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ redirect: 'error', signal: expect.any(AbortSignal) }),
+    );
   });
 
   it('treats a blob download that hits its own timeout as an interruption', async () => {
@@ -1098,7 +1111,7 @@ describe('processQueue', () => {
       ok: true,
       status: 200,
       headers: { get: () => String(QUEUE_CONFIG.maxImageBytes + 1) },
-      arrayBuffer: async () => new ArrayBuffer(8),
+      body: new ReadableStream<Uint8Array>({ start(controller) { controller.close(); } }),
     });
 
     await processQueue({ workerId: 'w_test' });

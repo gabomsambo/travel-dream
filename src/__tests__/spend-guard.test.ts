@@ -95,6 +95,7 @@ describe('spend guard', () => {
   it('uses documented defaults and accepts positive integer overrides', () => {
     expect(getSpendLimits('gemini-vision')).toEqual({ global: 250, user: 50 });
     expect(getSpendLimits('blob-bytes')).toEqual({ global: 10 * 1024 ** 3, user: 5 * 1024 ** 3 });
+    expect(getSpendLimits('blob-uploads')).toEqual({ global: 10_000, user: 500 });
     process.env.SPEND_GEMINI_VISION_GLOBAL_DAILY = '333';
     process.env.SPEND_GEMINI_VISION_USER_DAILY = '44';
     expect(getSpendLimits('gemini-vision')).toEqual({ global: 333, user: 44 });
@@ -171,5 +172,15 @@ describe('spend guard', () => {
       { global: 1024 * 1024 * 1024, user: 100 * 1024 * 1024 }, now,
     );
     expect((evalMock.mock.calls[0] as unknown[])[2]).toContain(String(10 * 1024 * 1024));
+  });
+
+  it('reserves one daily unit for each blob upload token', async () => {
+    const evalMock = jest.fn().mockResolvedValue([1, 1, 1, 0, 0]);
+    await reserveSpendWithRedis(
+      { eval: evalMock } as SpendRedis, 'blob-uploads', 'user-a', 1,
+      { global: 10_000, user: 500 }, now,
+    );
+    expect(evalMock.mock.calls[0][0]).toBe(RESERVE_SCRIPT);
+    expect(evalMock.mock.calls[0][2]).toEqual(['1', '10000', '500', expect.any(String)]);
   });
 });

@@ -3,6 +3,7 @@
 import { useState, useRef, useCallback } from 'react'
 import { Upload, CheckCircle2, AlertCircle } from 'lucide-react'
 import { upload } from '@vercel/blob/client'
+import { prefixUserBlobPathname } from '@/lib/blob-upload-client'
 import { Button } from "@/components/adapters/button"
 import { notify } from '@/lib/notify'
 
@@ -53,7 +54,7 @@ export function PhotoUploader({
   const uploadFileToBlob = async (file: File, fileId: string): Promise<void> => {
     const timestamp = Date.now()
     const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
-    const filename = `places/${placeId}/${timestamp}-${fileId}.${ext}`
+    const filename = await prefixUserBlobPathname(`places/${placeId}/${timestamp}-${fileId}.${ext}`)
 
     // Upload directly to Vercel Blob
     const blob = await upload(filename, file, {

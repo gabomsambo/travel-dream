@@ -255,7 +255,9 @@ Its completeness guard fails on any handler without an entry, so **a new `route.
 
 Client-supplied **blob** URLs the server will fetch or persist must pass `isAllowedBlobUrl()`
 (`src/lib/blob-url.ts`) first — screenshot `sources.uri` values are re-fetched later by the
-privileged cron. Social links saved as `sources.type = 'url'` are a different surface: host and
+privileged cron. A user upload must also sit under the caller's `u/<sha256(userId)>/` prefix, so the
+token route checks `isUserBlobPathname()` and register/completion routes check `isUserBlobUrl()`
+(`src/lib/blob-ownership.ts`). Social links saved as `sources.type = 'url'` are a different surface: host and
 shape allow-listing live in `src/lib/link-import/` (parse + short-link resolve), not the blob
 allow-list; those URIs are page links, never image bytes.
 
@@ -267,9 +269,11 @@ Client IP for rate limiting comes only from platform-set headers (see `getClient
 **Never write uploads to the local filesystem.** On Vercel everything outside `/tmp` is read-only, so
 `writeFile`/`mkdir` into `public/uploads` fails at runtime — it only ever "worked" in local dev.
 
-Every browser upload uses the same three-step client-upload flow: `upload()` from `@vercel/blob/client` →
-`/api/blob/upload` (mints the token, enforces content types and rejects traversal-shaped keys) →
-a feature-specific complete route that validates the URL with `isAllowedBlobUrl()` and stores it.
+Every browser upload uses the same three-step client-upload flow: build the key with
+`prefixUserBlobPathname()` (`src/lib/blob-upload-client.ts`) to get the caller's `u/<sha256(userId)>/`
+prefix, call `upload()` from `@vercel/blob/client` → `/api/blob/upload` (mints the token, enforces
+content types, the user prefix and traversal-shaped keys, and reserves the daily quota), then a
+feature-specific complete route that validates the URL with `isUserBlobUrl()` and stores it.
 Implementations to copy: the Inbox drop sheet (`MassUploadSheet` → `/api/mass-upload/register`),
 `src/components/upload/photo-uploader.tsx`, and
 `src/components/collections/cover-image-picker-dialog.tsx`. The TikTok carousel import is the one
@@ -284,16 +288,18 @@ not that.
 
 Deleting a record must only `del()` a blob that record owns — collection covers can point at a place
 photo's blob (see `isOwnedCoverBlobUrl` / `releaseOwnedCoverBlob` in `src/lib/cover-blob.ts`).
-Screenshots and the place photos made from them share one blob URL, with no copy: owned source and
-attachment cleanup goes through tenant-scoped `releaseBlobIfUnreferenced` in `src/lib/shared-blob.ts`,
-so a URL still stored on another of that user's sources or attachments is left in place
+Screenshots and the place photos made from them share one blob URL, with no copy: every user-triggered
+delete goes through the cross-tenant `releaseBlobIfUnreferenced` / `releaseBlobsIfUnreferenced` in
+`src/lib/shared-blob.ts`, so a URL still stored on any tenant's source, attachment, thumbnail, or
+collection cover is left in place
 (`src/__tests__/inbox/shared-blob-delete.test.ts`, `src/__tests__/inbox/shared-photo-route.test.ts`).
 Only `sources.type === 'screenshot'` URIs are image bytes — never treat a `url` source's `uri` as
 an attachment, Review screenshot, or cover (`createPlacesFromPipeline` in `src/lib/db-mutations.ts`,
 `screenshotUri` in `src/lib/review-queue.ts`).
-Cancel and closed-session register delete through `releaseBlobIfUnreferencedByAnyTenant` with the
-same exclusions: an unreferenced upload of the caller's own is still removed, and a URL still stored
-on any tenant's source, attachment, or collection cover is left in place.
+Cancel and closed-session register delete through `releaseBlobsIfUnreferencedByAnyTenant` /
+`releaseBlobIfUnreferencedByAnyTenant` with the same exclusions: an unreferenced upload of the
+caller's own is still removed, and a URL still stored on any tenant's source, attachment, or
+collection cover is left in place.
 
 Pre-Blob rows whose `uri` is a `/uploads/...` path are deliberately not migrated; those files never
 existed on Vercel, so treat such rows as broken-image leftovers rather than something to clean up.

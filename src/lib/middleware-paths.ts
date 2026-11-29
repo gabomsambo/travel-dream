@@ -28,6 +28,7 @@ export function isCronSecretPath(pathname: string): boolean {
   return (
     pathname.startsWith('/api/mass-upload/cron') ||
     pathname.startsWith('/api/mass-upload/process') ||
+    pathname === '/api/cron/blob-orphan-sweep' ||
     pathname === '/api/tiktok/diagnostic' ||
     pathname === '/api/instagram/diagnostic'
   );

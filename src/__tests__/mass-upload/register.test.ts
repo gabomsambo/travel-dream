@@ -104,6 +104,7 @@ import { withTransaction } from '@/lib/db-utils';
 import { dispatchProcessors } from '@/lib/mass-upload/dispatch';
 import { del } from '@vercel/blob';
 import { createMockUser, createMockSession } from '../helpers/mass-upload-helpers';
+import { userBlobPrefix } from '@/lib/blob-ownership';
 
 const mockDispatch = dispatchProcessors as jest.Mock;
 
@@ -124,9 +125,10 @@ function createRegisterRequest(body: Record<string, unknown>) {
   });
 }
 
+const mockUser = createMockUser();
 const validBody = {
   sessionId: 'session_test-1',
-  blobUrl: 'https://teststore.public.blob.vercel-storage.com/test-image.jpg',
+  blobUrl: `https://teststore.public.blob.vercel-storage.com/${userBlobPrefix(mockUser.id)}test-image.jpg`,
   originalName: 'photo.jpg',
   fileSize: 1024000,
   mimeType: 'image/jpeg',
@@ -134,10 +136,7 @@ const validBody = {
 
 function mockBlobFetchSuccess() {
   const imageBuffer = Buffer.from('fake-image-content');
-  mockFetch.mockResolvedValueOnce({
-    ok: true,
-    arrayBuffer: () => Promise.resolve(imageBuffer.buffer),
-  });
+  mockFetch.mockResolvedValueOnce(new Response(imageBuffer));
 }
 
 function mockSessionSelect(session: ReturnType<typeof createMockSession> | null) {
@@ -165,19 +164,19 @@ function mockDedupSelectNoMatch() {
   mockDb.select.mockReturnValueOnce(dedupChain);
 }
 
-function referenceSelect(rows: Array<{ id: string }>) {
+function referenceSelect(rows: Array<{ id: string; uri?: string }>) {
+  const result = Promise.resolve(rows) as Promise<Array<{ id: string; uri?: string }>> & {
+    limit: jest.Mock;
+  };
+  result.limit = jest.fn().mockResolvedValue(rows);
   return {
     from: jest.fn().mockReturnValue({
-      where: jest.fn().mockReturnValue({
-        limit: jest.fn().mockResolvedValue(rows),
-      }),
+      where: jest.fn().mockReturnValue(result),
     }),
   };
 }
 
 describe('POST /api/mass-upload/register', () => {
-  const mockUser = createMockUser();
-
   beforeEach(() => {
     jest.clearAllMocks();
     afterCallbacks.length = 0;
@@ -289,7 +288,7 @@ describe('POST /api/mass-upload/register', () => {
 
     const body = {
       ...validBody,
-      blobUrl: 'https://teststore.public.blob.vercel-storage.com/tiktok-photo.webp',
+      blobUrl: `https://teststore.public.blob.vercel-storage.com/${userBlobPrefix(mockUser.id)}tiktok-photo.webp`,
       originalName: 'tiktok-photo.webp',
       mimeType: 'image/webp',
     };
@@ -485,7 +484,7 @@ describe('POST /api/mass-upload/register', () => {
 
   it('keeps a blob another tenant still references when the session is closed', async () => {
     mockSessionSelect(createMockSession({ status: 'cancelled' }));
-    mockDb.select.mockReturnValueOnce(referenceSelect([{ id: 'src_other_tenant' }]));
+    mockDb.select.mockReturnValueOnce(referenceSelect([{ id: 'src_other_tenant', uri: validBody.blobUrl }]));
 
     const res = await POST(createRegisterRequest(validBody) as never);
     const data = await res.json();
@@ -532,7 +531,7 @@ describe('POST /api/mass-upload/register', () => {
     mockSessionSelect(createMockSession());
     mockBlobFetchSuccess();
     mockDedupSelectNoMatch();
-    mockDb.select.mockReturnValueOnce(referenceSelect([{ id: 'att_other_tenant' }]));
+    mockDb.select.mockReturnValueOnce(referenceSelect([{ id: 'att_other_tenant', uri: validBody.blobUrl }]));
     const insert = jest.fn();
     (withTransaction as jest.Mock).mockImplementationOnce(async (fn: (tx: unknown) => Promise<unknown>) => {
       const tx = {

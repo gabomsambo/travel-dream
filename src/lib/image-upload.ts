@@ -59,9 +59,21 @@ export function isSafeBlobPathname(pathname: string): boolean {
   if (!pathname || pathname.length > 1024) return false;
   if (pathname.startsWith('/')) return false;
   if (pathname.includes('\\')) return false;
-  // eslint-disable-next-line no-control-regex
-  if (/[\x00-\x1f\x7f]/.test(pathname)) return false;
-  return !pathname.split('/').includes('..');
+  if (pathname.endsWith('/') || pathname.includes('?') || pathname.includes('#')) return false;
+  const segments = pathname.split('/');
+  if (segments.some((segment) => !segment)) return false;
+  return segments.every((segment) => {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      return false;
+    }
+    // eslint-disable-next-line no-control-regex
+    return segment !== '.' && segment !== '..' && decoded !== '.' && decoded !== '..' &&
+      !segment.includes('\\') && !decoded.includes('\\') && !decoded.includes('/') &&
+      !/[\x00-\x1f\x7f]/.test(decoded);
+  });
 }
 
 /**
@@ -77,13 +89,15 @@ export function isSafeBlobPathname(pathname: string): boolean {
  */
 export function isOwnedCoverBlobUrl(
   url: string | null | undefined,
-  collectionId: string
+  collectionId: string,
+  userPrefix: string,
 ): url is string {
   if (!url) return false;
   if (!isAllowedBlobUrl(url)) return false;
   try {
     const { pathname } = new URL(url);
-    return pathname.startsWith(`/collections/${collectionId}/cover-`);
+    return pathname.startsWith(`/${userPrefix}collections/${collectionId}/cover-`) ||
+      pathname.startsWith(`/collections/${collectionId}/cover-`);
   } catch {
     return false;
   }

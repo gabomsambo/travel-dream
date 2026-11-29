@@ -10,7 +10,8 @@ import { uploadSessions } from '@/db/schema';
 import { db } from '@/db';
 import { eq, sql } from 'drizzle-orm';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
-import { isAllowedBlobUrl, BLOB_URL_REJECTED_MESSAGE } from '@/lib/blob-url';
+import { BLOB_URL_REJECTED_MESSAGE } from '@/lib/blob-url';
+import { isUserBlobUrl } from '@/lib/blob-ownership';
 
 export const runtime = 'nodejs';
 
@@ -36,7 +37,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Pin the caller-supplied URL to the blob store before it is stored
-    if (!isAllowedBlobUrl(blobUrl)) {
+    if (!isUserBlobUrl(blobUrl, user.id)) {
       return NextResponse.json(
         { status: 'error', message: BLOB_URL_REJECTED_MESSAGE },
         { status: 400 }
@@ -144,7 +145,7 @@ export async function POST(request: NextRequest) {
     if (isAuthError(error)) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
-    console.error('[Blob Complete] Error:', error);
+    console.error('[Blob Complete] Request failed');
 
     return NextResponse.json(
       {

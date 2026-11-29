@@ -23,6 +23,7 @@ jest.mock('@/lib/auth-helpers', () => ({
 jest.mock('@vercel/blob', () => ({ del: jest.fn().mockResolvedValue(undefined) }));
 
 import { createHash } from 'crypto';
+import { userBlobPrefix } from '@/lib/blob-ownership';
 import { del } from '@vercel/blob';
 import { requireAuthForApi } from '@/lib/auth-helpers';
 import {
@@ -82,6 +83,23 @@ beforeEach(async () => {
   (requireAuthForApi as jest.Mock).mockResolvedValue(ALICE);
   jest.mocked(del).mockClear();
 });
+
+const ALICE_BLOB = (name: string) =>
+  `https://store.public.blob.vercel-storage.com/${userBlobPrefix(ALICE.id)}${name}`;
+
+function streamedBlobResponse(bytes: Uint8Array): Response {
+  return {
+    ok: true,
+    status: 200,
+    headers: { get: () => null },
+    body: new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes);
+        controller.close();
+      },
+    }),
+  } as unknown as Response;
+}
 
 describe('source place outcomes', () => {
   it('records creations and both link reasons while preserving cached work', async () => {
@@ -263,8 +281,8 @@ describe('duplicate upload outcomes', () => {
     );
 
     global.fetch = jest.fn()
-      .mockResolvedValueOnce({ ok: true, arrayBuffer: async () => duplicateBytes.buffer })
-      .mockResolvedValueOnce({ ok: true, arrayBuffer: async () => Uint8Array.from([9, 8, 7]).buffer }) as unknown as typeof fetch;
+      .mockResolvedValueOnce(streamedBlobResponse(duplicateBytes))
+      .mockResolvedValueOnce(streamedBlobResponse(Uint8Array.from([9, 8, 7]))) as unknown as typeof fetch;
 
     const { POST } = require('@/app/api/mass-upload/register/route') as
       typeof import('@/app/api/mass-upload/register/route');
@@ -273,7 +291,7 @@ describe('duplicate upload outcomes', () => {
       'POST',
       {
         sessionId: 'session_current',
-        blobUrl: 'https://store.public.blob.vercel-storage.com/reupload.jpg',
+        blobUrl: ALICE_BLOB('reupload.jpg'),
         originalName: 'IMG_2912.jpg',
         fileSize: 4,
         mimeType: 'image/jpeg',
@@ -286,7 +304,7 @@ describe('duplicate upload outcomes', () => {
       'POST',
       {
         sessionId: 'session_current',
-        blobUrl: 'https://store.public.blob.vercel-storage.com/new-upload.jpg',
+        blobUrl: ALICE_BLOB('new-upload.jpg'),
         originalName: 'new-upload.jpg',
         fileSize: 3,
         mimeType: 'image/jpeg',
@@ -301,7 +319,7 @@ describe('duplicate upload outcomes', () => {
     ]);
     expect(meta.uploadedFiles).toEqual([newBody.sourceId]);
     expect(meta.processingQueue).toEqual(['preserve-me']);
-    expect(del).toHaveBeenCalledWith('https://store.public.blob.vercel-storage.com/reupload.jpg');
+    expect(del).toHaveBeenCalledWith(ALICE_BLOB('reupload.jpg'));
   });
 });
 
@@ -317,10 +335,7 @@ describe('late register into started sessions', () => {
         JSON.stringify({ uploadedFiles: [], errors: [] }),
       ]
     );
-    global.fetch = jest.fn().mockResolvedValueOnce({
-      ok: true,
-      arrayBuffer: async () => Uint8Array.from([4, 5, 6]).buffer,
-    }) as unknown as typeof fetch;
+    global.fetch = jest.fn().mockResolvedValueOnce(streamedBlobResponse(Uint8Array.from([4, 5, 6]))) as unknown as typeof fetch;
 
     const { POST } = require('@/app/api/mass-upload/register/route') as
       typeof import('@/app/api/mass-upload/register/route');
@@ -329,7 +344,7 @@ describe('late register into started sessions', () => {
       'POST',
       {
         sessionId: 'session_pre_start',
-        blobUrl: 'https://store.public.blob.vercel-storage.com/pre-start.jpg',
+        blobUrl: ALICE_BLOB('pre-start.jpg'),
         originalName: 'pre-start.jpg',
         fileSize: 3,
         mimeType: 'image/jpeg',
@@ -352,10 +367,7 @@ describe('late register into started sessions', () => {
         JSON.stringify({ uploadedFiles: [], errors: [], processingStarted: 1 }),
       ]
     );
-    global.fetch = jest.fn().mockResolvedValueOnce({
-      ok: true,
-      arrayBuffer: async () => Uint8Array.from([7, 8, 9]).buffer,
-    }) as unknown as typeof fetch;
+    global.fetch = jest.fn().mockResolvedValueOnce(streamedBlobResponse(Uint8Array.from([7, 8, 9]))) as unknown as typeof fetch;
 
     const { POST } = require('@/app/api/mass-upload/register/route') as
       typeof import('@/app/api/mass-upload/register/route');
@@ -364,7 +376,7 @@ describe('late register into started sessions', () => {
       'POST',
       {
         sessionId: 'session_started_num',
-        blobUrl: 'https://store.public.blob.vercel-storage.com/late-num.jpg',
+        blobUrl: ALICE_BLOB('late-num.jpg'),
         originalName: 'late-num.jpg',
         fileSize: 3,
         mimeType: 'image/jpeg',
@@ -400,10 +412,7 @@ describe('late register into started sessions', () => {
     const meta = await jsonCell('SELECT meta FROM upload_sessions WHERE id = ?', ['session_start_bool']);
     expect(meta.processingStarted).toBe(true);
 
-    global.fetch = jest.fn().mockResolvedValueOnce({
-      ok: true,
-      arrayBuffer: async () => Uint8Array.from([1, 1, 1]).buffer,
-    }) as unknown as typeof fetch;
+    global.fetch = jest.fn().mockResolvedValueOnce(streamedBlobResponse(Uint8Array.from([1, 1, 1]))) as unknown as typeof fetch;
 
     const { POST: register } = require('@/app/api/mass-upload/register/route') as
       typeof import('@/app/api/mass-upload/register/route');
@@ -412,7 +421,7 @@ describe('late register into started sessions', () => {
       'POST',
       {
         sessionId: 'session_start_bool',
-        blobUrl: 'https://store.public.blob.vercel-storage.com/after-start.jpg',
+        blobUrl: ALICE_BLOB('after-start.jpg'),
         originalName: 'after-start.jpg',
         fileSize: 3,
         mimeType: 'image/jpeg',

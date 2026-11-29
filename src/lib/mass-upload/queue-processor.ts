@@ -26,6 +26,7 @@ import { isLinkDetails, isLinkProviderResult, type LinkDetailsProvider } from '@
 import { tiktokPageProvider } from '@/lib/link-import/providers/tiktok-page';
 import { instagramPreviewProvider } from '@/lib/link-import/providers/instagram-preview';
 import { isAllowedBlobUrl } from '@/lib/blob-url';
+import { createBlobFetchSignal, fetchBlobResponse, readResponseBufferWithinLimit } from '@/lib/blob-fetch';
 import {
   deleteTikTokBlob,
   getTikTokPrivateBlob,
@@ -676,7 +677,7 @@ async function salvageInFlightExtraction(
 
 async function downloadScreenshot(uri: string, signal: AbortSignal): Promise<Buffer> {
   let res: Response;
-  const fetchSignal = AbortSignal.any([signal, AbortSignal.timeout(QUEUE_CONFIG.blobFetchTimeoutMs)]);
+  const fetchSignal = createBlobFetchSignal(QUEUE_CONFIG.blobFetchTimeoutMs, signal);
   if (isPrivateBlobUrl(uri)) {
     // TikTok photo imports are the only private-store sources; the public
     // allow-list never admits their host.
@@ -698,9 +699,8 @@ async function downloadScreenshot(uri: string, signal: AbortSignal): Promise<Buf
       },
     });
   } else {
-    res = await fetch(uri, {
-      signal: fetchSignal,
-    });
+    if (!isAllowedBlobUrl(uri)) throw new Error('Screenshot URL is not allowed');
+    res = await fetchBlobResponse(uri, fetchSignal);
   }
   if (!res.ok) {
     // 5xx from blob storage is transient; 404 means the file is genuinely gone.
@@ -710,16 +710,7 @@ async function downloadScreenshot(uri: string, signal: AbortSignal): Promise<Buf
     throw new Error(`Screenshot download returned HTTP ${res.status}`);
   }
 
-  const declaredSize = Number(res.headers.get('content-length') ?? 0);
-  if (declaredSize > QUEUE_CONFIG.maxImageBytes) {
-    throw new Error(`Screenshot too large: ${declaredSize} bytes`);
-  }
-
-  const buffer = Buffer.from(await res.arrayBuffer());
-  if (buffer.byteLength > QUEUE_CONFIG.maxImageBytes) {
-    throw new Error(`Screenshot too large: ${buffer.byteLength} bytes`);
-  }
-  return buffer;
+  return readResponseBufferWithinLimit(res, QUEUE_CONFIG.maxImageBytes);
 }
 
 /** Thumbnails are a nice-to-have: a failure here must not cost the screenshot. */
@@ -755,7 +746,7 @@ async function generateThumbnail(
     return thumbBlob.url;
   } catch (err) {
     if (signal.aborted) throw err;
-    console.warn(`[MassUpload] thumbnail generation failed for ${source.id}:`, err);
+    console.warn(`[MassUpload] thumbnail generation failed for ${source.id}`);
     return undefined;
   }
 }

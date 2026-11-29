@@ -31,6 +31,11 @@ export default auth(async (req) => {
   const crossOrigin = crossOriginApiRejection(req);
   if (crossOrigin) return crossOrigin;
 
+  // Vercel Blob completion callbacks are signed by the Blob SDK and arrive
+  // without a browser session. The token-issuance callback and GET prefix
+  // handler enforce the app session inside the route.
+  if (pathname === '/api/blob/upload') return NextResponse.next();
+
   // System endpoints handle their own auth via the CRON_SECRET header — bypass
   // both the NextAuth session check AND rate limiting (system-to-system calls).
   // /process is the worker the upload trigger and the cron fan out to; without

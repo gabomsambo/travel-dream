@@ -33,6 +33,7 @@ import { requireAuthForApi } from '@/lib/auth-helpers';
 import { createSource } from '@/lib/db-mutations';
 import { createMockUser, createMockSession, createMockSource } from '../helpers/mass-upload-helpers';
 import { mockSelect, mockUpdate, whereMentions } from '../helpers/authz-helpers';
+import { userBlobPrefix } from '@/lib/blob-ownership';
 
 const mockDb = db as unknown as {
   select: jest.Mock;
@@ -45,7 +46,7 @@ const mockCreateSource = createSource as jest.Mock;
 
 const CALLER = createMockUser({ id: 'user_caller' });
 const VICTIM_ID = 'user_victim';
-const BLOB_URL = 'https://teststore.public.blob.vercel-storage.com/a.jpg';
+const BLOB_URL = `https://teststore.public.blob.vercel-storage.com/${userBlobPrefix(CALLER.id)}a.jpg`;
 
 function jsonRequest(url: string, body: Record<string, unknown>) {
   return new Request(url, {

@@ -4,6 +4,10 @@
     {
       "path": "/api/mass-upload/cron",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/blob-orphan-sweep",
+      "schedule": "17 */6 * * *"
     }
   ],
   "functions": {
@@ -19,6 +23,9 @@
     "src/app/api/mass-upload/cron/route.ts": {
       "maxDuration": 300,
       "memory": 3008
+    },
+    "src/app/api/cron/blob-orphan-sweep/route.ts": {
+      "maxDuration": 300
     },
     "src/app/api/mass-upload/process/route.ts": {
       "maxDuration": 300,

@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { withErrorHandling } from '@/lib/db-utils';
 import { createAttachment } from '@/lib/db-mutations';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
-import { isAllowedBlobUrl, BLOB_URL_REJECTED_MESSAGE } from '@/lib/blob-url';
+import { BLOB_URL_REJECTED_MESSAGE } from '@/lib/blob-url';
+import { isUserBlobUrl } from '@/lib/blob-ownership';
 // TODO(tenant-db): migrate to `forUser(user.id)` from '@/lib/tenant-db'.
 // Not migrated in the change that introduced the accessor: place lookup then
 // an attachment insert; needs an `insertVia` for derived tables, which this PR
@@ -42,7 +43,7 @@ export async function POST(
     }
 
     // Pin the caller-supplied URL to the blob store before it is stored
-    if (!isAllowedBlobUrl(blobUrl)) {
+    if (!isUserBlobUrl(blobUrl, user.id)) {
       return NextResponse.json(
         { status: 'error', message: BLOB_URL_REJECTED_MESSAGE },
         { status: 400 }
@@ -89,7 +90,7 @@ export async function POST(
     if (isAuthError(error)) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
     }
-    console.error('[Blob Attachment Complete] Error:', error);
+    console.error('[Blob Attachment Complete] Request failed');
 
     return NextResponse.json(
       {

@@ -5,7 +5,7 @@ import { sourcesCurrentSchema } from '@/db/schema/sources-current';
 import { eq, and, sql } from 'drizzle-orm';
 import { forUser } from '@/lib/tenant-db';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
-import { releaseBlobIfUnreferencedByAnyTenant } from '@/lib/shared-blob';
+import { releaseBlobsIfUnreferencedByAnyTenant } from '@/lib/shared-blob';
 
 export const runtime = 'nodejs';
 
@@ -79,15 +79,13 @@ export async function POST(request: NextRequest) {
     if (blobUrls.length > 0) {
       const excludeSourceIds = cancelled.map((s) => s.id);
       try {
-        for (const url of blobUrls) {
-          await releaseBlobIfUnreferencedByAnyTenant(
-            url,
-            { excludeSourceIds },
-            '[MassUpload Cancel]'
-          );
-        }
-      } catch (e) {
-        console.warn(`[MassUpload Cancel] Failed to delete ${blobUrls.length} blobs:`, e);
+        await releaseBlobsIfUnreferencedByAnyTenant(
+          blobUrls,
+          { excludeSourceIds },
+          '[MassUpload Cancel]',
+        );
+      } catch {
+        console.warn(`[MassUpload Cancel] Failed to delete ${blobUrls.length} blobs`);
       }
     }
 

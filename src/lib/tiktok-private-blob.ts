@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { del, get, list, put } from '@vercel/blob';
+import { isAllowedBlobStoreHost } from '@/lib/blob-url';
 
 const VERCEL_PRIVATE_BLOB_HOST_SUFFIX = '.private.blob.vercel-storage.com';
 
@@ -51,7 +52,8 @@ export function isAllowedPrivateBlobUrl(value: string): boolean {
     return false;
   }
   if (url.protocol !== 'https:' || url.username || url.password || url.port) return false;
-  return url.hostname.toLowerCase().endsWith(VERCEL_PRIVATE_BLOB_HOST_SUFFIX);
+  return url.hostname.toLowerCase().endsWith(VERCEL_PRIVATE_BLOB_HOST_SUFFIX) &&
+    isAllowedBlobStoreHost(url.hostname, 'private');
 }
 
 function decodedSegment(segment: string): string {
@@ -208,16 +210,20 @@ export type TikTokImportSweepOutcome =
   | { status: 'skipped'; reason: 'not_configured' };
 
 /**
- * Deletes every private object under one user's import prefix, whether or not
- * a row still names it.
+ * Deletes the private objects under one user's import prefix that no tenant
+ * row references.
  *
  * An import uploads its photos before it inserts the rows that reference
  * them, so a request killed in between leaves objects no row points at; the
  * URL lists collected from rows cannot see those. Listing the prefix can. The
- * store is asked only for this user's prefix, and anything it returns outside
- * that prefix is ignored rather than deleted.
+ * store is asked only for this user's prefix, anything it returns outside that
+ * prefix is ignored, and `getReferencedUrls` keeps objects another tenant still
+ * stores.
  */
-export async function deleteTikTokImportsForUser(userId: string): Promise<TikTokImportSweepOutcome> {
+export async function deleteTikTokImportsForUser(
+  userId: string,
+  getReferencedUrls: (urls: string[]) => Promise<Set<string>>,
+): Promise<TikTokImportSweepOutcome> {
   const options = tikTokPrivateBlobOptions();
   if (!options) return { status: 'skipped', reason: 'not_configured' };
   const prefix = tikTokImportPrefix(userId);
@@ -233,10 +239,12 @@ export async function deleteTikTokImportsForUser(userId: string): Promise<TikTok
     cursor = result.cursor;
   }
 
-  for (let start = 0; start < urls.length; start += SWEEP_PAGE_SIZE) {
-    await del(urls.slice(start, start + SWEEP_PAGE_SIZE), options);
+  const referenced = await getReferencedUrls(urls);
+  const orphanUrls = urls.filter((url) => !referenced.has(url));
+  for (let start = 0; start < orphanUrls.length; start += SWEEP_PAGE_SIZE) {
+    await del(orphanUrls.slice(start, start + SWEEP_PAGE_SIZE), options);
   }
-  return { status: 'deleted', count: urls.length };
+  return { status: 'deleted', count: orphanUrls.length };
 }
 
 /**

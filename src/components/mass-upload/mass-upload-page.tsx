@@ -3,6 +3,7 @@
 import { useState, useRef, useCallback, useEffect, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { upload } from '@vercel/blob/client'
+import { prefixUserBlobPathname } from '@/lib/blob-upload-client'
 import {
   Upload,
   X,
@@ -348,7 +349,9 @@ export function MassUploadSheet({ open, onOpenChange, initialFiles, initialMode 
 
     const timestamp = Date.now()
     const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg'
-    const filename = `screenshots/${sessionId}/${timestamp}-${fileId.slice(0, 8)}.${ext}`
+    const filename = await prefixUserBlobPathname(
+      `screenshots/${sessionId}/${timestamp}-${fileId.slice(0, 8)}.${ext}`
+    )
 
     const task = (async () => {
       const blob = await upload(filename, file, {

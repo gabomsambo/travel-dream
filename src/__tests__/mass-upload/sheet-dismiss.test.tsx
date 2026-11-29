@@ -31,6 +31,9 @@ jest.mock('@/components/activity/activity-provider', () => ({
 }))
 
 jest.mock('@vercel/blob/client', () => ({ upload: jest.fn() }))
+jest.mock('@/lib/blob-upload-client', () => ({
+  prefixUserBlobPathname: jest.fn(async (pathname: string) => `u/${'a'.repeat(64)}/${pathname}`),
+}))
 
 const fetchMock = global.fetch as jest.Mock
 const uploadMock = upload as jest.Mock
@@ -94,7 +97,7 @@ describe('upload sheet dismiss', () => {
     expect(screen.getByText(/long-press a photo post/i)).toBeInTheDocument()
     await waitFor(() => expect(registerBodies).toHaveLength(1))
     expect(uploadMock).toHaveBeenCalledWith(
-      expect.stringMatching(/^screenshots\/ses_webp\/.*\.webp$/),
+      expect.stringMatching(/^u\/a{64}\/screenshots\/ses_webp\/.*\.webp$/),
       webp,
       expect.anything(),
     )

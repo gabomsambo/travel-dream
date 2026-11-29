@@ -490,7 +490,7 @@ describe('TikTok private photo routes', () => {
     expect(reserveSpend).toHaveBeenCalledWith('blob-bytes', ALICE.id, 2 * imageBytes.byteLength);
   });
 
-  it('answers an unexpected failure with a generic message and logs the detail', async () => {
+  it('answers and logs unexpected failures without exposing Blob store details', async () => {
     await insertLinkSource('src_alice_link', ALICE.id, ALICE_TIKTOK_LINK, 'alicecreator', '7694185850497666335');
     (put as jest.Mock).mockRejectedValue(new Error('Vercel Blob: Failed to fetch blob: 403 store_abc123'));
     const logSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -506,7 +506,7 @@ describe('TikTok private photo routes', () => {
     const logged = logSpy.mock.calls
       .map((call: unknown[]) => call.map((arg) => (arg instanceof Error ? arg.message : String(arg))).join(' '))
       .join('\n');
-    expect(logged).toContain('store_abc123');
+    expect(logged).not.toContain('store_abc123');
     logSpy.mockRestore();
   });
 
@@ -535,7 +535,7 @@ describe('TikTok private photo routes', () => {
 
     expect(response.status).toBe(502);
     expect(del).toHaveBeenCalledTimes(1);
-    expect(del).toHaveBeenCalledWith([uploaded], expect.objectContaining({ access: 'private' }));
+    expect(del).toHaveBeenCalledWith(uploaded, expect.objectContaining({ access: 'private' }));
     logSpy.mockRestore();
   });
 
@@ -634,7 +634,7 @@ describe('TikTok private photo routes', () => {
     expect(response.status).toBe(502);
     expect(del).toHaveBeenCalledWith(
       'https://travel-dream.public.blob.vercel-storage.com/exposed.jpg',
-      expect.anything(),
+      expect.objectContaining({ access: 'private' }),
     );
     const { client } = require('@/db') as { client: { execute: (q: { sql: string; args: unknown[] }) => Promise<{ rows: Record<string, unknown>[] }> } };
     const sources = await client.execute({ sql: `SELECT id FROM sources WHERE type = 'screenshot' AND user_id = ?`, args: [ALICE.id] });

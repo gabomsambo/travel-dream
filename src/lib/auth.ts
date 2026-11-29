@@ -1,12 +1,13 @@
 import NextAuth from 'next-auth';
 import { DrizzleAdapter } from '@auth/drizzle-adapter';
 import Credentials from 'next-auth/providers/credentials';
-import { eq } from 'drizzle-orm';
-import bcrypt from 'bcryptjs';
+import { eq, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { users, accounts, sessions, verificationTokens } from '@/db/schema';
 import type { Adapter } from 'next-auth/adapters';
 import { authConfig } from './auth.config';
+import { normalizeEmail } from './auth-email';
+import { authorizeCredentials } from './credentials-auth';
 
 /**
  * Full server-side NextAuth config: the edge-safe base from auth.config.ts plus
@@ -37,39 +38,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         password: { label: 'Password', type: 'password' },
       },
       async authorize(credentials) {
-        if (!credentials?.email || !credentials?.password) {
-          throw new Error('Email and password are required');
+        if (typeof credentials?.email !== 'string' || typeof credentials?.password !== 'string') {
+          throw new Error('Invalid email or password');
         }
-
-        const email = credentials.email as string;
-        const password = credentials.password as string;
-
-        const [user] = await db
-          .select()
-          .from(users)
-          .where(eq(users.email, email))
-          .limit(1);
-
-        if (!user) {
-          throw new Error('No user found with this email');
-        }
-
-        if (!user.hashedPassword) {
-          throw new Error('Please sign in with Google');
-        }
-
-        const passwordValid = await bcrypt.compare(password, user.hashedPassword);
-
-        if (!passwordValid) {
-          throw new Error('Invalid password');
-        }
-
-        return {
-          id: user.id,
-          email: user.email,
-          name: user.name,
-          image: user.image,
-        };
+        return authorizeCredentials(credentials.email, credentials.password);
       },
     }),
   ],
@@ -82,7 +54,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         const [existingUser] = await db
           .select()
           .from(users)
-          .where(eq(users.email, user.email))
+          .where(sql`lower(${users.email}) = ${normalizeEmail(user.email)}`)
           .limit(1);
 
         if (existingUser && !existingUser.image && user.image) {

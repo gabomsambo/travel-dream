@@ -7,6 +7,8 @@ import {
   getRouteTier,
   rateLimitResponse,
 } from '@/lib/rate-limit';
+import { isAuthRateLimitedPath, isPublicPath, isStaticAssetPath } from '@/lib/middleware-paths';
+import { checkAuthRequestLimit } from '@/lib/auth-request-limiter';
 
 // Build a middleware-only NextAuth instance from the edge-safe config. Importing
 // `auth` from '@/lib/auth' instead would pull Drizzle, libSQL and bcrypt into the
@@ -22,11 +24,6 @@ export default auth(async (req) => {
   // the same check used by getCurrentUser() in lib/auth-helpers.
   const isLoggedIn = !!req.auth?.user?.id;
 
-  const isStaticOrApi =
-    pathname.startsWith('/_next') ||
-    pathname.startsWith('/api/auth/callback') ||
-    pathname.includes('.');
-
   // System endpoints handle their own auth via the CRON_SECRET header — bypass
   // both the NextAuth session check AND rate limiting (system-to-system calls).
   // /process is the worker the upload trigger and the cron fan out to; without
@@ -39,11 +36,14 @@ export default auth(async (req) => {
     return NextResponse.next();
   }
 
-  if (isStaticOrApi) {
+  if (isStaticAssetPath(pathname)) {
     return NextResponse.next();
   }
 
-  if (pathname.startsWith('/api/') && !pathname.startsWith('/api/auth/callback')) {
+  if (isAuthRateLimitedPath(pathname)) {
+    const authLimit = await checkAuthRequestLimit(req);
+    if (authLimit) return rateLimitResponse(authLimit);
+  } else if (pathname.startsWith('/api/') && !pathname.startsWith('/api/auth')) {
     const userId = req.auth?.user?.id;
     const identifier = getClientIdentifier(req, userId);
     const tier = getRouteTier(pathname, userId);
@@ -63,16 +63,11 @@ export default auth(async (req) => {
     return NextResponse.next();
   }
 
-  const publicPaths = ['/', '/login', '/signup', '/api/auth'];
-  const isPublicPath = publicPaths.some(
-    (path) => pathname === path || pathname.startsWith(`${path}/`)
-  );
-
   if (pathname.startsWith('/api/auth')) {
     return NextResponse.next();
   }
 
-  if (isPublicPath) {
+  if (isPublicPath(pathname)) {
     if (isLoggedIn && (pathname === '/login' || pathname === '/signup')) {
       return NextResponse.redirect(new URL('/inbox', req.url));
     }
@@ -92,6 +87,7 @@ export default auth(async (req) => {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.png$|.*\\.jpg$|.*\\.jpeg$|.*\\.gif$|.*\\.svg$|.*\\.webp$).*)',
+    '/((?!_next/static|_next/image|favicon\\.ico$|.*\\.(?:png|jpe?g|gif|svg|webp)$).*)',
+    '/api/:path*',
   ],
 };

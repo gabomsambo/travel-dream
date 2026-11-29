@@ -179,20 +179,70 @@ describe('rate-limit', () => {
       expect(getRouteTier('/api/some-other-route')).toBe('relaxed');
     });
 
-    test('returns relaxed tier for beta testers regardless of route', () => {
+    test('keeps route-specific tiers for beta testers', () => {
       process.env.BETA_TESTER_IDS = 'usr_beta';
-      expect(getRouteTier('/api/llm-process', 'usr_beta')).toBe('relaxed');
-      expect(getRouteTier('/api/auth/register', 'usr_beta')).toBe('relaxed');
+      expect(getRouteTier('/api/llm-process', 'usr_beta')).toBe('strict');
+      expect(getRouteTier('/api/auth/register', 'usr_beta')).toBe('auth');
+      expect(getRouteTier('/api/google-places/details', 'usr_beta')).toBe('standard');
+      expect(getRouteTier('/api/photos/search', 'usr_beta')).toBe('photo-search');
+      expect(getRouteTier('/api/share/links', 'usr_beta')).toBe('share-link');
+      expect(getRouteTier('/api/places', 'usr_beta')).toBe('relaxed');
     });
   });
 
   describe('checkRateLimit', () => {
-    test('returns success when Redis unavailable (graceful degradation)', async () => {
+    test('fails closed when Redis is unavailable for paid tiers', async () => {
       delete process.env.UPSTASH_REDIS_REST_URL;
       delete process.env.UPSTASH_REDIS_REST_TOKEN;
 
       const result = await checkRateLimit('test', 'strict');
+      expect(result.success).toBe(false);
+      expect(result.limit).toBeGreaterThan(0);
+    });
+
+    test('leaves the relaxed tier available when Redis is unavailable', async () => {
+      delete process.env.UPSTASH_REDIS_REST_URL;
+      delete process.env.UPSTASH_REDIS_REST_TOKEN;
+
+      await expect(checkRateLimit('test', 'relaxed')).resolves.toMatchObject({ success: true, limit: 0 });
+    });
+
+    test('fails closed for authentication buckets when Redis is unavailable', async () => {
+      delete process.env.UPSTASH_REDIS_REST_URL;
+      delete process.env.UPSTASH_REDIS_REST_TOKEN;
+
+      await expect(checkRateLimit('test', 'auth')).resolves.toMatchObject({ success: false });
+      await expect(checkRateLimit('test', 'auth-email')).resolves.toMatchObject({ success: false });
+    });
+
+    test('fails closed for the paid phone-share extraction bucket when Redis is unavailable', async () => {
+      delete process.env.UPSTASH_REDIS_REST_URL;
+      delete process.env.UPSTASH_REDIS_REST_TOKEN;
+
+      await expect(checkRateLimit('test', 'share-link')).resolves.toMatchObject({ success: false });
+    });
+
+    test('fails closed when the Redis limiter throws for a paid tier', async () => {
+      process.env.UPSTASH_REDIS_REST_URL = 'https://redis.example.test';
+      process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+      const result = await checkRateLimit('test', 'standard');
       expect(result.success).toBe(true);
+      const limiter = (Ratelimit as unknown as jest.Mock).mock.results.at(-1)?.value as { limit: jest.Mock };
+      limiter.limit.mockRejectedValueOnce(new Error('redis unavailable'));
+
+      await expect(checkRateLimit('test', 'standard')).resolves.toMatchObject({ success: false });
+    });
+
+    test('hashes normalized email into an opaque rate-limit identifier', async () => {
+      Object.defineProperty(globalThis, 'crypto', {
+        configurable: true,
+        value: require('node:crypto').webcrypto,
+      });
+      const { getEmailRateLimitIdentifier } = await import('../rate-limit');
+      const first = await getEmailRateLimitIdentifier(' Alice@Example.com ');
+      const second = await getEmailRateLimitIdentifier('alice@example.com');
+      expect(first).toBe(second);
+      expect(first).not.toContain('alice@example.com');
     });
   });
 

@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useSearchParams } from "next/navigation"
 import { signIn } from "next-auth/react"
 import { useState, Suspense } from "react"
 import { Button } from "@/components/landing/ui/button"
@@ -9,19 +9,20 @@ import { motion } from "framer-motion"
 import { safeCallbackPath } from "@/lib/safe-callback"
 
 function SignupForm() {
-  const router = useRouter()
   const searchParams = useSearchParams()
   const callbackUrl = safeCallbackPath(searchParams.get('callbackUrl'))
   const loginHref = searchParams.get('callbackUrl')
     ? `/login?${new URLSearchParams({ callbackUrl }).toString()}`
     : '/login'
   const [error, setError] = useState("")
+  const [message, setMessage] = useState("")
   const [loading, setLoading] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     setLoading(true)
     setError("")
+    setMessage("")
 
     const formData = new FormData(e.currentTarget)
     const name = formData.get("name") as string
@@ -43,19 +44,8 @@ function SignupForm() {
         return
       }
 
-      const signInResult = await signIn("credentials", {
-        email,
-        password,
-        redirect: false,
-      })
-
-      if (signInResult?.error) {
-        setError("Account created but sign-in failed. Please log in manually.")
-        setLoading(false)
-        router.push(loginHref)
-      } else {
-        router.push(callbackUrl)
-      }
+      setMessage(registerData.message || "If an account can be registered with this email, a verification link will be sent shortly.")
+      setLoading(false)
     } catch {
       setError("Something went wrong. Please try again.")
       setLoading(false)
@@ -88,6 +78,12 @@ function SignupForm() {
         </div>
       )}
 
+      {message && (
+        <div className="mb-4 p-3 bg-green-100 border border-green-200 text-green-800 rounded-xl text-sm">
+          {message} Check your inbox, then <Link href={loginHref} className="font-semibold underline">log in</Link>.
+        </div>
+      )}
+
       <form className="space-y-4" onSubmit={handleSubmit}>
         <div className="space-y-2">
           <label className="text-sm font-medium text-landing-secondary ml-1">Full Name</label>
@@ -95,6 +91,7 @@ function SignupForm() {
             name="name"
             type="text"
             required
+            maxLength={100}
             placeholder="Your Name"
             className="w-full px-4 py-3 rounded-xl bg-white/50 border border-white/60 focus:outline-none focus:ring-2 focus:ring-landing-accent/50 focus:bg-white transition-all text-landing-primary placeholder:text-landing-secondary/40"
           />
@@ -105,6 +102,7 @@ function SignupForm() {
             name="email"
             type="email"
             required
+            maxLength={254}
             placeholder="you@example.com"
             className="w-full px-4 py-3 rounded-xl bg-white/50 border border-white/60 focus:outline-none focus:ring-2 focus:ring-landing-accent/50 focus:bg-white transition-all text-landing-primary placeholder:text-landing-secondary/40"
           />
@@ -116,6 +114,7 @@ function SignupForm() {
             type="password"
             required
             minLength={8}
+            maxLength={128}
             placeholder="At least 8 characters"
             className="w-full px-4 py-3 rounded-xl bg-white/50 border border-white/60 focus:outline-none focus:ring-2 focus:ring-landing-accent/50 focus:bg-white transition-all text-landing-primary placeholder:text-landing-secondary/40"
           />

@@ -72,6 +72,19 @@ jest.mock('@/lib/auth-helpers', () => ({
   getCurrentUser: jest.fn(),
   isAuthError: jest.fn((e: unknown) => e instanceof Error && e.message === 'Unauthorized'),
 }));
+// The sweep can issue more than the production share-link budget while running
+// owner/foreign-id permutations. Limiter behavior has its own tests; keep this
+// suite focused on tenant isolation and avoid making order affect coverage.
+jest.mock('@/lib/rate-limit', () => ({
+  checkRateLimit: jest.fn().mockResolvedValue({
+    success: true,
+    limit: 30,
+    remaining: 29,
+    reset: Date.now() + 60_000,
+  }),
+  getClientIdentifier: jest.fn((_request: unknown, userId?: string) => userId ? `user:${userId}` : 'ip:sweep'),
+  rateLimitResponse: jest.fn(() => new Response('rate limited', { status: 429 })),
+}));
 // next-auth ships ESM that jest does not transform; the completeness guard
 // only needs the route module to load and re-export NextAuth's handlers.
 jest.mock('@/lib/auth', () => ({
@@ -501,6 +514,12 @@ const ROUTES: Record<string, Partial<Record<Method, Entry>>> = {
   },
   'auth/register': {
     POST: { exempt: 'Runs before the user exists, so there is no tenant to cross.' },
+  },
+  'auth/resend-verification': {
+    POST: { exempt: 'Looks up a credential account by the caller-supplied email and returns a generic response; it reads no tenant data.' },
+  },
+  'auth/verify-email': {
+    POST: { exempt: 'Verifies a single-use email token before a credentials session exists; it reads no tenant data.' },
   },
   'blob/upload': {
     POST: { exempt: 'Mints a Vercel Blob client token for a caller-proposed key; reads and writes no tenant row.' },

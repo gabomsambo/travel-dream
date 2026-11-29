@@ -138,10 +138,13 @@ function parseTikTok(url: URL, originalUrl: string): LinkParseResult {
 function parseInstagram(url: URL, originalUrl: string): LinkParseResult {
   if (!INSTAGRAM_HOSTS.has(url.hostname.toLowerCase())) return unsupported('Unsupported host');
   const segments = url.pathname.split('/').filter(Boolean);
+  const postRoute = segments.length === 3 && ['p', 'reel', 'reels', 'tv'].includes(segments[1]?.toLowerCase());
   const sharedRoute = segments[0]?.toLowerCase() === 'share' && segments.length === 3;
-  if (!sharedRoute && segments.length !== 2) return unsupported('Unsupported Instagram link');
-  const kindPath = sharedRoute ? `share/${segments[1].toLowerCase()}` : segments[0].toLowerCase();
-  const shortcode = decodePathPart(segments[sharedRoute ? 2 : 1]);
+  if (!sharedRoute && !postRoute && segments.length !== 2) return unsupported('Unsupported Instagram link');
+  const kindPath = sharedRoute
+    ? `share/${segments[1].toLowerCase()}`
+    : (postRoute ? segments[1] : segments[0]).toLowerCase();
+  const shortcode = decodePathPart(segments[sharedRoute || postRoute ? 2 : 1]);
   if (!shortcode || !/^[A-Za-z0-9_-]{5,32}$/.test(shortcode)) return unsupported('Malformed Instagram post link');
   const kind = kindPath === 'p' || kindPath === 'share/p'
     ? 'instagram-post'

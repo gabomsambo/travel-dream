@@ -137,6 +137,32 @@ describe('Instagram preview provider', () => {
     expect(cache.get('POSTfixture1')).toEqual({ reason: 'blocked' });
   });
 
+  it('blocks the live login document instead of caching its signup description as the caption', async () => {
+    const { provider, guardrails, cache } = setup(jest.fn(async () => response(html('login-document.html'))));
+    await expect(provider.getDetails(link(), { userId: 'alice' })).resolves.toMatchObject({ empty: true, reason: 'blocked' });
+    expect(guardrails.openBreaker).toHaveBeenCalledTimes(1);
+    expect(cache.get('POSTfixture1')).toEqual({ reason: 'blocked' });
+    expect(guardrails.setCache).not.toHaveBeenCalledWith(
+      'POSTfixture1',
+      { details: expect.anything() },
+      INSTAGRAM_PREVIEW_CACHE_TTLS.positive,
+    );
+  });
+
+  it('does not follow a redirect onto the login or challenge page', async () => {
+    const fetcher = jest.fn(async () => response(null, 302, { location: '/accounts/login/' }));
+    const { provider, guardrails } = setup(fetcher);
+    await expect(provider.getDetails(link(), { userId: 'alice' })).resolves.toMatchObject({ empty: true, reason: 'blocked' });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(guardrails.openBreaker).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not invent an author from the generic Instagram title on a login page', async () => {
+    const { provider, cache } = setup(jest.fn(async () => response(html('login-title.html'))));
+    await expect(provider.getDetails(link(), { userId: 'alice' })).resolves.toMatchObject({ empty: true, reason: 'blocked' });
+    expect(cache.get('POSTfixture1')).toEqual({ reason: 'blocked' });
+  });
+
   it('treats 404 as a gone post and 429 as a blocked page', async () => {
     const gone = setup(jest.fn(async () => response(html('not-found.html'), 404)));
     await expect(gone.provider.getDetails(link(), { userId: 'alice' })).resolves.toMatchObject({ empty: true, reason: 'gone' });
@@ -189,6 +215,8 @@ describe('Instagram diagnostic inspection', () => {
   it('recognizes a login wall and refuses a non-Instagram host', async () => {
     const fetcher = jest.fn(async () => response(html('login-wall.html')));
     await expect(inspectInstagramPreview('https://www.instagram.com/p/POSTfixture1/', fetcher))
+      .resolves.toEqual({ status: 200, loginWall: true, parsed: false });
+    await expect(inspectInstagramPreview('https://www.instagram.com/p/POSTfixture1/', jest.fn(async () => response(html('login-document.html')))))
       .resolves.toEqual({ status: 200, loginWall: true, parsed: false });
     await expect(inspectInstagramPreview('https://example.com/p/POSTfixture1/', fetcher))
       .resolves.toEqual({ status: null, loginWall: false, parsed: false });

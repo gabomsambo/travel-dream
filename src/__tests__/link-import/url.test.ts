@@ -18,6 +18,8 @@ describe('parseSocialLink', () => {
     ['https://www.instagram.com/tv/C8abcDEFghi/', 'instagram-video'],
     ['https://www.instagram.com/share/p/C8abcDEFghi/?igsh=abc', 'instagram-post'],
     ['https://www.instagram.com/share/reel/C8abcDEFghi/?igsh=abc', 'instagram-reel'],
+    ['https://www.instagram.com/gencat/p/CQdSTP1CJ5z/', 'instagram-post'],
+    ['https://www.instagram.com/mmeowmmia/reel/DLHx_WNoXoY/', 'instagram-reel'],
     ['https://instagr.am/p/C8abcDEFghi/?igsh=abc', 'instagram-post'],
   ])('classifies %s as %s', (url, kind) => {
     const result = parseSocialLink(url);
@@ -81,6 +83,21 @@ describe('parseSocialLink', () => {
     expect(parseSocialLink('https://www.instagram.com/share/p/C8abcDEFghi/?igsh=abc')).toMatchObject({
       supported: true,
       link: { kind: 'instagram-post', postId: 'C8abcDEFghi', canonicalUrl: 'https://www.instagram.com/p/C8abcDEFghi/' },
+    });
+  });
+
+  it('canonicalizes the profile-scoped URLs Instagram publishes as og:url', () => {
+    expect(parseSocialLink('https://www.instagram.com/gencat/p/CQdSTP1CJ5z/')).toMatchObject({
+      supported: true,
+      link: { kind: 'instagram-post', postId: 'CQdSTP1CJ5z', canonicalUrl: 'https://www.instagram.com/p/CQdSTP1CJ5z/' },
+    });
+    expect(parseSocialLink('https://www.instagram.com/mmeowmmia/reel/DLHx_WNoXoY/')).toMatchObject({
+      supported: true,
+      link: { kind: 'instagram-reel', postId: 'DLHx_WNoXoY', canonicalUrl: 'https://www.instagram.com/reel/DLHx_WNoXoY/' },
+    });
+    expect(parseSocialLink('https://www.instagram.com/gencat/tv/CQdSTP1CJ5z/')).toMatchObject({
+      supported: true,
+      link: { kind: 'instagram-video', postId: 'CQdSTP1CJ5z', canonicalUrl: 'https://www.instagram.com/tv/CQdSTP1CJ5z/' },
     });
   });
 

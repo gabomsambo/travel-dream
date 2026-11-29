@@ -235,7 +235,7 @@ describe('POST /share-target (confirm)', () => {
     expect(enrichLinkDetails).toHaveBeenCalledWith(
       expect.objectContaining({ platform: 'instagram', kind: 'instagram-post', postId: 'C8abcDEFghi' }),
       undefined,
-      { userId: ALICE.id },
+      { userId: ALICE.id, waitForSlot: true },
     );
     expect(String(await readCell('SELECT ocr_text FROM sources WHERE id = ?', [sourceId])))
       .toContain('A quiet beach in Menorca');

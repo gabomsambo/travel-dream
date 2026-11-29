@@ -143,8 +143,8 @@ describe('rate-limit', () => {
   });
 
   describe('getRouteTier', () => {
-    test('returns auth tier for registration route', () => {
-      expect(getRouteTier('/api/auth/register')).toBe('auth');
+    test('leaves auth routes to the per-action auth limiter', () => {
+      expect(getRouteTier('/api/auth/register')).toBe('relaxed');
     });
 
     test('keeps standard tier for the live upload sub-routes', () => {
@@ -173,7 +173,6 @@ describe('rate-limit', () => {
     test('keeps route-specific tiers for beta testers', () => {
       process.env.BETA_TESTER_IDS = 'usr_beta';
       expect(getRouteTier('/api/upload/sessions', 'usr_beta')).toBe('standard');
-      expect(getRouteTier('/api/auth/register', 'usr_beta')).toBe('auth');
       expect(getRouteTier('/api/google-places/details', 'usr_beta')).toBe('standard');
       expect(getRouteTier('/api/photos/search', 'usr_beta')).toBe('photo-search');
       expect(getRouteTier('/api/share/links', 'usr_beta')).toBe('share-link');
@@ -202,8 +201,12 @@ describe('rate-limit', () => {
       delete process.env.UPSTASH_REDIS_REST_URL;
       delete process.env.UPSTASH_REDIS_REST_TOKEN;
 
-      await expect(checkRateLimit('test', 'auth')).resolves.toMatchObject({ success: false });
-      await expect(checkRateLimit('test', 'auth-email')).resolves.toMatchObject({ success: false });
+      for (const tier of [
+        'auth-register-ip', 'auth-resend-ip', 'auth-verify-ip', 'auth-login-ip', 'auth-oauth-ip',
+        'auth-register-email', 'auth-resend-email', 'auth-verify-email', 'auth-login-email',
+      ] as const) {
+        await expect(checkRateLimit('test', tier)).resolves.toMatchObject({ success: false });
+      }
     });
 
     test('fails closed for the paid phone-share extraction bucket when Redis is unavailable', async () => {

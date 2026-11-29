@@ -7,8 +7,8 @@ import {
   getRouteTier,
   rateLimitResponse,
 } from '@/lib/rate-limit';
-import { isAuthRateLimitedPath, isPublicPath, isStaticAssetPath } from '@/lib/middleware-paths';
-import { checkAuthRequestLimit } from '@/lib/auth-request-limiter';
+import { isBotIdProxyPath, isPublicPath, isStaticAssetPath } from '@/lib/middleware-paths';
+import { checkAuthRequestLimit, getAuthAction } from '@/lib/auth-request-limiter';
 
 // Build a middleware-only NextAuth instance from the edge-safe config. Importing
 // `auth` from '@/lib/auth' instead would pull Drizzle, libSQL and bcrypt into the
@@ -36,14 +36,20 @@ export default auth(async (req) => {
     return NextResponse.next();
   }
 
-  if (isStaticAssetPath(pathname)) {
+  if (isStaticAssetPath(pathname) || isBotIdProxyPath(pathname)) {
     return NextResponse.next();
   }
 
-  if (isAuthRateLimitedPath(pathname)) {
-    const authLimit = await checkAuthRequestLimit(req);
-    if (authLimit) return rateLimitResponse(authLimit);
-  } else if (pathname.startsWith('/api/') && !pathname.startsWith('/api/auth')) {
+  // Sign-up, verification and sign-in attempts get their own per-action IP and
+  // per-email buckets; every other API path keeps the route tiers.
+  const authAction = getAuthAction(req.method, pathname);
+  if (authAction) {
+    const authLimit = await checkAuthRequestLimit(req, authAction);
+    if (authLimit) {
+      console.warn(`[RateLimit] Blocked auth ${authAction} on ${pathname}`);
+      return rateLimitResponse(authLimit);
+    }
+  } else if (pathname.startsWith('/api/') && !pathname.startsWith('/api/auth/callback')) {
     const userId = req.auth?.user?.id;
     const identifier = getClientIdentifier(req, userId);
     const tier = getRouteTier(pathname, userId);

@@ -8,6 +8,7 @@ import type { Adapter } from 'next-auth/adapters';
 import { authConfig } from './auth.config';
 import { normalizeEmail } from './auth-email';
 import { authorizeCredentials } from './credentials-auth';
+import { releasePendingRegistration } from './email-verification';
 
 /**
  * Full server-side NextAuth config: the edge-safe base from auth.config.ts plus
@@ -47,10 +48,18 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
   ],
   callbacks: {
     ...authConfig.callbacks,
-    // Backfills a Google avatar onto an existing account. Needs the database, so
-    // it stays out of the edge config.
-    async signIn({ user, account }) {
+    // Needs the database, so it stays out of the edge config.
+    async signIn({ user, account, profile }) {
       if (account?.provider === 'google' && user.email) {
+        // A pending email sign-up for this address would otherwise block Google
+        // with OAuthAccountNotLinked (accounts are not linked by email). Google
+        // has proven the address, and a pending row never logged in, so drop it
+        // and let Google create the account.
+        if (profile?.email_verified === true) {
+          await releasePendingRegistration(user.email);
+        }
+
+        // Backfill a Google avatar onto an existing account.
         const [existingUser] = await db
           .select()
           .from(users)

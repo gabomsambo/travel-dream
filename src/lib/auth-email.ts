@@ -42,6 +42,34 @@ export function getAuthBaseUrl(fallback: string): string {
   }
 }
 
+/**
+ * Whether sign-up can send a verification link right now. Production needs the
+ * Resend key, a sender and a valid AUTH_URL; elsewhere the link is logged.
+ * Checked before sign-up touches the database, so a misconfigured deployment
+ * answers 503 instead of creating an account nobody can confirm.
+ */
+export function isVerificationEmailConfigured(): boolean {
+  if (process.env.NODE_ENV !== 'production') return true;
+  if (!process.env.RESEND_API_KEY?.trim() || !process.env.EMAIL_FROM?.trim()) return false;
+  try {
+    getAuthBaseUrl('https://invalid.example');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The link mailed to the user. Email and token ride in the fragment, which the
+ * browser never sends to a server, so the bearer token stays out of request
+ * logs and referrers; the page reads it and posts it once.
+ */
+export function buildVerificationUrl(baseUrl: string, email: string, token: string): string {
+  const url = new URL('/verify-email', baseUrl);
+  url.hash = new URLSearchParams({ email, token }).toString();
+  return url.toString();
+}
+
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => ({
     '&': '&amp;',

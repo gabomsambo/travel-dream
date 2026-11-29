@@ -26,6 +26,5 @@ describe('getRouteTier', () => {
     expect(getRouteTier('/api/share/links', 'usr_beta')).toBe('share-link');
     expect(getRouteTier('/api/places', 'usr_regular')).toBe('relaxed');
     expect(getRouteTier('/api/places', 'usr_beta')).toBe('relaxed');
-    expect(getRouteTier('/api/auth/register')).toBe('auth');
   });
 });

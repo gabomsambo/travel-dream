@@ -1,5 +1,7 @@
 import {
+  buildVerificationUrl,
   getAuthBaseUrl,
+  isVerificationEmailConfigured,
   hashAuthToken,
   sendVerificationEmail,
   verificationTokenExpiresAt,
@@ -56,9 +58,34 @@ describe('auth email delivery', () => {
     expect(body.html).toContain('https://tabidreams.com/verify?token=x');
   });
 
-  it('stores only a one-way token digest', () => {
-    expect(hashAuthToken('secret')).toMatch(/^[a-f0-9]{64}$/);
-    expect(hashAuthToken('secret')).not.toBe('secret');
+  it('stores only the SHA-256 digest of a token', () => {
+    expect(hashAuthToken('secret')).toBe('2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b');
+  });
+
+  it('puts the email and token in the link fragment, never the query', () => {
+    const link = new URL(buildVerificationUrl('https://tabidreams.com', 'a+b@example.com', 'tok_123'));
+    expect(link.origin + link.pathname).toBe('https://tabidreams.com/verify-email');
+    expect(link.search).toBe('');
+    const fragment = new URLSearchParams(link.hash.slice(1));
+    expect(fragment.get('email')).toBe('a+b@example.com');
+    expect(fragment.get('token')).toBe('tok_123');
+  });
+
+  it('reports sign-up unavailable in production until Resend and AUTH_URL are configured', () => {
+    process.env = { ...process.env, NODE_ENV: 'production', AUTH_URL: 'https://tabidreams.com' };
+    delete process.env.RESEND_API_KEY;
+    process.env.EMAIL_FROM = 'Tabi Dreams <hello@mail.tabidreams.com>';
+    expect(isVerificationEmailConfigured()).toBe(false);
+
+    process.env.RESEND_API_KEY = 'resend-test-key';
+    expect(isVerificationEmailConfigured()).toBe(true);
+
+    process.env.AUTH_URL = 'http://tabidreams.com';
+    expect(isVerificationEmailConfigured()).toBe(false);
+
+    process.env = { ...process.env, NODE_ENV: 'test' };
+    delete process.env.RESEND_API_KEY;
+    expect(isVerificationEmailConfigured()).toBe(true);
   });
 
   it('sets a 24-hour expiration and rejects expired verification tokens', () => {

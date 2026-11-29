@@ -1,162 +1,313 @@
-/** @jest-environment node */
+/**
+ * @jest-environment node
+ *
+ * Public sign-up, resend and email confirmation against the real handlers and a
+ * real SQLite file. The fixture import must stay first (see ../helpers/tenant-fixture).
+ */
 import {
   apiRequest,
   assertLocalDatabase,
   resetTenantFixture,
+  useUniqueUuids,
 } from '../helpers/tenant-fixture';
 
+const mockAfterTasks: Promise<unknown>[] = [];
+jest.mock('next/server', () => {
+  const actual = jest.requireActual('next/server');
+  return { ...actual, after: jest.fn((callback: () => Promise<unknown>) => { mockAfterTasks.push(callback()); }) };
+});
 jest.mock('botid/server', () => ({
   checkBotId: jest.fn().mockResolvedValue({ isBot: false }),
 }));
+jest.mock('@/lib/auth-timing', () => ({
+  waitForResponseFloor: jest.fn().mockResolvedValue(undefined),
+}));
 
-import { and, eq } from 'drizzle-orm';
+import bcrypt from 'bcryptjs';
+import { eq } from 'drizzle-orm';
 import { checkBotId } from 'botid/server';
 import { db } from '@/db';
 import { users, verificationTokens } from '@/db/schema';
+import { waitForResponseFloor } from '@/lib/auth-timing';
 import { authorizeCredentials } from '@/lib/credentials-auth';
+import { releasePendingRegistration } from '@/lib/email-verification';
 import { POST as register } from '@/app/api/auth/register/route';
 import { POST as resend } from '@/app/api/auth/resend-verification/route';
 import { POST as verify } from '@/app/api/auth/verify-email/route';
 
-function post(url: string, body: unknown) {
-  return apiRequest(url, 'POST', body) as never;
+const JSON_HEADERS = { 'content-type': 'application/json' };
+
+function post(path: string, body: unknown, headers: Record<string, string> = JSON_HEADERS) {
+  return apiRequest(`http://localhost:3000${path}`, 'POST', body, headers) as never;
 }
 
+const signUp = (email: string, password: string, name = 'Traveler') =>
+  register(post('/api/auth/register', { name, email, password }));
+const confirm = (email: string, token: string, password: string) =>
+  verify(post('/api/auth/verify-email', { email, token, password }));
+
+async function deliveredLinks(): Promise<URL[]> {
+  await Promise.all(mockAfterTasks);
+  return info.mock.calls
+    .map(([line]) => String(line).match(/https?:\/\/\S+/)?.[0])
+    .filter((link): link is string => Boolean(link))
+    .map((link) => new URL(link));
+}
+
+async function latestToken(email: string): Promise<string> {
+  const links = (await deliveredLinks())
+    .filter((link) => new URLSearchParams(link.hash.slice(1)).get('email') === email);
+  const token = new URLSearchParams(links.at(-1)!.hash.slice(1)).get('token');
+  expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  return token!;
+}
+
+async function account(email: string) {
+  const [row] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+  return row;
+}
+
+let info: jest.SpyInstance;
+
 describe('public credential email verification', () => {
-  let info: jest.SpyInstance;
+  const env = process.env;
 
   beforeEach(async () => {
-    process.env.AUTH_URL = 'http://localhost:3000';
+    process.env = { ...env, AUTH_URL: 'http://localhost:3000' };
     delete process.env.RESEND_API_KEY;
     delete process.env.EMAIL_FROM;
+    mockAfterTasks.length = 0;
     info = jest.spyOn(console, 'info').mockImplementation(() => undefined);
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    useUniqueUuids();
     assertLocalDatabase();
     await resetTenantFixture();
   });
 
   afterEach(() => {
-    info.mockRestore();
+    process.env = env;
+    jest.restoreAllMocks();
   });
 
-  it('creates an unverified account, verifies it once, and rejects token replay', async () => {
-    const payload = { name: 'New Traveler', email: '  New@Example.com ', password: 'correct horse battery' };
-    const created = await register(post('http://localhost:3000/api/auth/register', payload));
+  it('creates a pending account, confirms it with the token and password once, and rejects replay', async () => {
+    const password = 'correct horse battery';
+    const created = await signUp('  New@Example.com ', password, 'New Traveler');
     expect(created.status).toBe(202);
-    const createdBody = await created.json();
-    expect(createdBody).toEqual({
+    expect(await created.json()).toEqual({
       message: 'If an account can be registered with this email, a verification link will be sent shortly.',
     });
 
-    const [account] = await db.select().from(users).where(eq(users.email, 'new@example.com')).limit(1);
-    expect(account).toMatchObject({ email: 'new@example.com', emailVerified: null });
-    expect(account.hashedPassword).toBeTruthy();
-    await expect(authorizeCredentials('NEW@example.com', payload.password)).rejects.toThrow('Invalid email or password');
+    const pending = await account('new@example.com');
+    expect(pending).toMatchObject({ email: 'new@example.com', emailVerified: null });
+    await expect(authorizeCredentials('NEW@example.com', password)).rejects.toThrow('Invalid email or password');
 
-    const link = String(info.mock.calls[0][0]).match(/https?:\/\/\S+/)?.[0];
-    expect(link).toBeTruthy();
-    const verificationUrl = new URL(link!);
-    const token = verificationUrl.searchParams.get('token')!;
-    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const [link] = await deliveredLinks();
+    expect(link.pathname).toBe('/verify-email');
+    expect(link.search).toBe('');
+    const token = await latestToken('new@example.com');
 
-    const verificationPayload = { email: 'new@example.com', token };
-    const verified = await verify(post('http://localhost:3000/api/auth/verify-email', verificationPayload));
+    const verified = await confirm('new@example.com', token, password);
     expect(verified.status).toBe(200);
     expect(await verified.json()).toEqual({ success: true });
-    const [verifiedAccount] = await db.select().from(users).where(eq(users.email, 'new@example.com')).limit(1);
-    expect(verifiedAccount.emailVerified).toBeInstanceOf(Date);
-    await expect(authorizeCredentials('NEW@example.com', payload.password)).resolves.toMatchObject({
+    expect((await account('new@example.com')).emailVerified).toBeInstanceOf(Date);
+    await expect(authorizeCredentials('NEW@example.com', password)).resolves.toMatchObject({
       email: 'new@example.com',
-      id: account.id,
+      id: pending.id,
     });
     expect(await db.select().from(verificationTokens).where(eq(verificationTokens.identifier, 'new@example.com'))).toHaveLength(0);
 
-    const replay = await verify(post('http://localhost:3000/api/auth/verify-email', verificationPayload));
+    const replay = await confirm('new@example.com', token, password);
     expect(replay.status).toBe(400);
     expect(await replay.json()).toMatchObject({ error: 'This verification link is invalid or expired.' });
   });
 
-  it('returns the same registration response for duplicate and new emails', async () => {
-    const first = await register(post('http://localhost:3000/api/auth/register', {
-      name: 'Traveler', email: 'same@example.com', password: 'a long password',
-    }));
-    const duplicate = await register(post('http://localhost:3000/api/auth/register', {
-      name: 'Other Name', email: 'same@example.com', password: 'another password',
-    }));
+  it('will not confirm with the wrong password, and leaves the link usable', async () => {
+    await signUp('typo@example.com', 'the right password');
+    const token = await latestToken('typo@example.com');
+
+    const wrong = await confirm('typo@example.com', token, 'not the password');
+    expect(wrong.status).toBe(400);
+    expect((await wrong.json()).error).toMatch(/password does not match/);
+    expect((await account('typo@example.com')).emailVerified).toBeNull();
+
+    expect((await confirm('typo@example.com', token, 'the right password')).status).toBe(200);
+  });
+
+  it('stops a squatter: the owner re-registering takes the address back, and the squatter cannot activate it', async () => {
+    // An attacker signs up with someone else's address and their own password.
+    await signUp('owner@example.com', 'attacker password');
+    // The owner, who receives every link, signs up with their own password.
+    await signUp('owner@example.com', 'owner password', 'Owner');
+    const ownerToken = await latestToken('owner@example.com');
+
+    // A link proves mailbox access, but confirming also needs the latest sign-up's
+    // password, so the attacker's password can never be activated with it.
+    expect((await confirm('owner@example.com', ownerToken, 'attacker password')).status).toBe(400);
+    expect((await confirm('owner@example.com', ownerToken, 'owner password')).status).toBe(200);
+
+    await expect(authorizeCredentials('owner@example.com', 'attacker password')).rejects.toThrow();
+    await expect(authorizeCredentials('owner@example.com', 'owner password')).resolves.toMatchObject({ name: 'Owner' });
+  });
+
+  it('fails a confirmation whose password was replaced by a later sign-up', async () => {
+    await signUp('race@example.com', 'first password');
+    const firstToken = await latestToken('race@example.com');
+    await signUp('race@example.com', 'second password');
+
+    // The later sign-up rotated the token as well as the password.
+    expect((await confirm('race@example.com', firstToken, 'first password')).status).toBe(400);
+    expect((await account('race@example.com')).emailVerified).toBeNull();
+  });
+
+  it('never changes a verified account on a repeat sign-up, and answers the same way', async () => {
+    await signUp('same@example.com', 'a long password');
+    expect((await confirm('same@example.com', await latestToken('same@example.com'), 'a long password')).status).toBe(200);
+    const before = await account('same@example.com');
+    const linksBefore = (await deliveredLinks()).length;
+
+    const first = await signUp('fresh@example.com', 'a long password');
+    const duplicate = await signUp('SAME@example.com', 'another password', 'Other Name');
 
     expect(duplicate.status).toBe(first.status);
     expect(await duplicate.json()).toEqual(await first.json());
-    const tokens = await db.select().from(verificationTokens).where(eq(verificationTokens.identifier, 'same@example.com'));
-    expect(tokens).toHaveLength(1);
+    expect(await account('same@example.com')).toEqual(before);
+    // Only the new address got a link; the verified one got nothing to verify.
+    const newLinks = (await deliveredLinks()).slice(linksBefore);
+    expect(newLinks.map((link) => new URLSearchParams(link.hash.slice(1)).get('email'))).toEqual(['fresh@example.com']);
   });
 
-  it('resends the message without revealing whether an account exists', async () => {
-    const newAccount = await register(post('http://localhost:3000/api/auth/register', {
-      name: 'Traveler', email: 'known@example.com', password: 'a long password',
-    }));
-    const missing = await resend(post('http://localhost:3000/api/auth/resend-verification', {
-      email: 'missing@example.com',
-    }));
-    const known = await resend(post('http://localhost:3000/api/auth/resend-verification', {
-      email: 'known@example.com',
-    }));
+  it('runs every registration outcome through the same response floor and password hash', async () => {
+    const hash = jest.spyOn(bcrypt, 'hash');
+    await signUp('floor@example.com', 'a long password');
+    await signUp('floor@example.com', 'a long password');
+    await resend(post('/api/auth/resend-verification', { email: 'missing@example.com' }));
 
+    expect(waitForResponseFloor).toHaveBeenCalledTimes(3);
+    expect(hash).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps legacy accounts from before verification logging in, and sign-up never overwrites them', async () => {
+    const legacyHash = await bcrypt.hash('legacy password', 10);
+    await db.insert(users).values({ email: 'Legacy@Example.com', name: 'Legacy', hashedPassword: legacyHash });
+
+    await expect(authorizeCredentials('legacy@example.com', 'legacy password')).resolves.toMatchObject({ name: 'Legacy' });
+
+    const response = await signUp('legacy@example.com', 'attacker password');
+    expect(response.status).toBe(202);
+    expect(await account('Legacy@Example.com')).toMatchObject({ hashedPassword: legacyHash, name: 'Legacy' });
+    expect(await account('legacy@example.com')).toBeUndefined();
+    await expect(authorizeCredentials('legacy@example.com', 'attacker password')).rejects.toThrow();
+    await expect(authorizeCredentials('legacy@example.com', 'legacy password')).resolves.toBeTruthy();
+  });
+
+  it('lets a legacy account confirm its address on request without losing access', async () => {
+    const legacyHash = await bcrypt.hash('legacy password', 10);
+    await db.insert(users).values({ email: 'old@example.com', name: 'Old', hashedPassword: legacyHash });
+
+    await resend(post('/api/auth/resend-verification', { email: 'old@example.com' }));
+    // An outstanding link does not lock the account out in the meantime.
+    await expect(authorizeCredentials('old@example.com', 'legacy password')).resolves.toBeTruthy();
+    expect((await confirm('old@example.com', await latestToken('old@example.com'), 'legacy password')).status).toBe(200);
+    expect(await account('old@example.com')).toMatchObject({ hashedPassword: legacyHash });
+    await expect(authorizeCredentials('old@example.com', 'legacy password')).resolves.toBeTruthy();
+  });
+
+  it('resends without revealing whether an account exists, and invalidates the previous link', async () => {
+    await signUp('known@example.com', 'a long password');
+    const originalToken = await latestToken('known@example.com');
+
+    const missing = await resend(post('/api/auth/resend-verification', { email: 'missing@example.com' }));
+    const known = await resend(post('/api/auth/resend-verification', { email: 'known@example.com' }));
     expect(missing.status).toBe(202);
     expect(known.status).toBe(202);
     expect(await missing.json()).toEqual(await known.json());
-    expect(newAccount.status).toBe(202);
-    const tokens = await db.select().from(verificationTokens).where(and(
-      eq(verificationTokens.identifier, 'known@example.com'),
-    ));
-    expect(tokens).toHaveLength(1);
+
+    const replacementToken = await latestToken('known@example.com');
+    expect(replacementToken).not.toBe(originalToken);
+    expect((await confirm('known@example.com', originalToken, 'a long password')).status).toBe(400);
+    expect((await confirm('known@example.com', replacementToken, 'a long password')).status).toBe(200);
   });
 
   it('rejects an expired token without marking the email verified', async () => {
-    await register(post('http://localhost:3000/api/auth/register', {
-      name: 'Traveler', email: 'expired@example.com', password: 'a long password',
-    }));
-    const link = String(info.mock.calls[0][0]).match(/https?:\/\/\S+/)?.[0];
-    const verificationUrl = new URL(link!);
-    const token = verificationUrl.searchParams.get('token')!;
+    await signUp('expired@example.com', 'a long password');
+    const token = await latestToken('expired@example.com');
     await db.update(verificationTokens).set({ expires: new Date(Date.now() - 1) })
       .where(eq(verificationTokens.identifier, 'expired@example.com'));
 
-    const response = await verify(post('http://localhost:3000/api/auth/verify-email', {
-      email: 'expired@example.com', token,
-    }));
-    expect(response.status).toBe(400);
-    const [account] = await db.select().from(users).where(eq(users.email, 'expired@example.com')).limit(1);
-    expect(account.emailVerified).toBeNull();
+    expect((await confirm('expired@example.com', token, 'a long password')).status).toBe(400);
+    expect((await account('expired@example.com')).emailVerified).toBeNull();
   });
 
-  it('invalidates the previous link when a new verification message is requested', async () => {
-    await register(post('http://localhost:3000/api/auth/register', {
-      name: 'Traveler', email: 'rotate@example.com', password: 'a long password',
-    }));
-    const originalUrl = new URL(String(info.mock.calls[0][0]).match(/https?:\/\/\S+/)![0]);
-    const originalToken = originalUrl.searchParams.get('token')!;
+  it('refuses sign-up before touching the database when production mail is not configured', async () => {
+    process.env = { ...process.env, NODE_ENV: 'production', AUTH_URL: 'https://tabidreams.com' };
 
-    await resend(post('http://localhost:3000/api/auth/resend-verification', { email: 'rotate@example.com' }));
-    const replacementUrl = new URL(String(info.mock.calls[1][0]).match(/https?:\/\/\S+/)![0]);
-    const replacementToken = replacementUrl.searchParams.get('token')!;
+    const response = await signUp('nomail@example.com', 'a long password');
+    expect(response.status).toBe(503);
+    expect(await account('nomail@example.com')).toBeUndefined();
 
-    const rejected = await verify(post('http://localhost:3000/api/auth/verify-email', {
-      email: 'rotate@example.com', token: originalToken,
-    }));
-    expect(rejected.status).toBe(400);
+    const resent = await resend(post('/api/auth/resend-verification', { email: 'nomail@example.com' }));
+    expect(resent.status).toBe(503);
+  });
 
-    const accepted = await verify(post('http://localhost:3000/api/auth/verify-email', {
-      email: 'rotate@example.com', token: replacementToken,
-    }));
-    expect(accepted.status).toBe(200);
+  it('reports a database failure instead of claiming the account was created', async () => {
+    jest.spyOn(db, 'transaction').mockRejectedValueOnce(new Error('database unavailable'));
+
+    const response = await signUp('down@example.com', 'a long password');
+    expect(response.status).toBe(500);
+    expect((await response.json()).error).toMatch(/could not create your account/);
+    expect(waitForResponseFloor).toHaveBeenCalled();
+  });
+
+  it('answers before mail delivery finishes, and a delivery failure leaves a resendable account', async () => {
+    process.env.RESEND_API_KEY = 'resend-test-key';
+    process.env.EMAIL_FROM = 'Tabi Dreams <hello@mail.tabidreams.com>';
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(new Response(null, { status: 500 }));
+
+    const response = await signUp('flaky@example.com', 'a long password');
+    expect(response.status).toBe(202);
+    await Promise.all(mockAfterTasks);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await account('flaky@example.com')).toMatchObject({ emailVerified: null });
+
+    fetchMock.mockResolvedValue(new Response(null, { status: 200 }));
+    expect((await resend(post('/api/auth/resend-verification', { email: 'flaky@example.com' }))).status).toBe(202);
+    await Promise.all(mockAfterTasks);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('accepts JSON bodies only, so the per-email limiter always sees what the route acts on', async () => {
+    const body = { name: 'Traveler', email: 'plain@example.com', password: 'a long password' };
+    const response = await register(post('/api/auth/register', body, { 'content-type': 'text/plain' }));
+    expect(response.status).toBe(415);
+    expect(await account('plain@example.com')).toBeUndefined();
+
+    const resent = await resend(post('/api/auth/resend-verification', { email: 'plain@example.com' }, { 'content-type': 'text/plain' }));
+    expect(resent.status).toBe(415);
+    const verified = await verify(post('/api/auth/verify-email', { email: 'plain@example.com' }, { 'content-type': 'text/plain' }));
+    expect(verified.status).toBe(415);
+  });
+
+  it('lets a Google sign-in replace a pending sign-up but never a verified or legacy account', async () => {
+    await signUp('pending@example.com', 'a long password');
+    expect(await releasePendingRegistration('Pending@Example.com')).toBe(true);
+    expect(await account('pending@example.com')).toBeUndefined();
+    expect(await db.select().from(verificationTokens).where(eq(verificationTokens.identifier, 'pending@example.com'))).toHaveLength(0);
+
+    await signUp('done@example.com', 'a long password');
+    await confirm('done@example.com', await latestToken('done@example.com'), 'a long password');
+    expect(await releasePendingRegistration('done@example.com')).toBe(false);
+    expect(await account('done@example.com')).toBeDefined();
+
+    await db.insert(users).values({ email: 'legacy@example.com', hashedPassword: await bcrypt.hash('x'.repeat(8), 10) });
+    expect(await releasePendingRegistration('legacy@example.com')).toBe(false);
+    expect(await account('legacy@example.com')).toBeDefined();
   });
 
   it('rejects BotID-marked sign-up requests before creating an account', async () => {
     (checkBotId as jest.Mock).mockResolvedValueOnce({ isBot: true });
-    const response = await register(post('http://localhost:3000/api/auth/register', {
-      name: 'Bot', email: 'bot@example.com', password: 'a long password',
-    }));
+    const response = await signUp('bot@example.com', 'a long password');
 
     expect(response.status).toBe(403);
-    expect(await db.select().from(users).where(eq(users.email, 'bot@example.com'))).toHaveLength(0);
+    expect(await account('bot@example.com')).toBeUndefined();
   });
 });

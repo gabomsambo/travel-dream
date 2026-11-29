@@ -1,15 +1,15 @@
+import { after, NextRequest, NextResponse } from 'next/server';
 import { checkBotId } from 'botid/server';
-import { sql } from 'drizzle-orm';
-import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
-// TODO(tenant-db): runs before a user is authenticated and must find an account by email.
-// eslint-disable-next-line no-restricted-imports -- public email verification flow
-import { db } from '@/db';
-import { users } from '@/db/schema';
-import { normalizeEmail } from '@/lib/auth-email';
-import { issueVerificationEmail } from '@/lib/email-verification';
+import { isVerificationEmailConfigured } from '@/lib/auth-email';
+import { readJsonBody } from '@/lib/auth-request-body';
+import { waitForResponseFloor } from '@/lib/auth-timing';
+import { deliverVerificationEmail, issueResendVerification } from '@/lib/email-verification';
 
-const ResendSchema = z.object({ email: z.string().email().max(254) });
+// Runs before a user is authenticated and must find an account by email, so it
+// cannot use `forUser`; the lookup lives in src/lib/email-verification.ts.
+
+const ResendSchema = z.object({ email: z.string().trim().email().max(254) });
 const GENERIC_RESPONSE = {
   message: 'If an account can be verified with this email, a verification link will be sent shortly.',
 };
@@ -20,28 +20,38 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Access denied' }, { status: 403 });
   }
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
-  }
+  const read = await readJsonBody(request);
+  if (!read.ok) return read.response;
 
-  const parsed = ResendSchema.safeParse(body);
+  const parsed = ResendSchema.safeParse(read.body);
   if (!parsed.success) {
     return NextResponse.json({ error: 'Please enter a valid email address.' }, { status: 400 });
   }
 
-  try {
-    const email = normalizeEmail(parsed.data.email);
-    const [user] = await db.select().from(users).where(sql`lower(${users.email}) = ${email}`).limit(1);
-    if (user && !user.emailVerified && user.hashedPassword) {
-      await issueVerificationEmail(email, user.name, new URL(request.url).origin);
-    }
-  } catch (error) {
-    // Do not reveal whether an account exists or whether delivery succeeded.
-    console.error('[Auth] Verification resend request failed:', error);
+  if (!isVerificationEmailConfigured()) {
+    console.error('[Auth] Resend refused: verification email is not configured');
+    return NextResponse.json(
+      { error: 'Email verification is temporarily unavailable. Please try again later.' },
+      { status: 503 },
+    );
   }
 
+  const startedAt = Date.now();
+  try {
+    const mail = await issueResendVerification(parsed.data.email);
+    if (mail) {
+      const origin = new URL(request.url).origin;
+      after(() => deliverVerificationEmail(mail, origin).catch((error: unknown) => {
+        console.error('[Auth] Verification email could not be delivered:', error);
+      }));
+    }
+  } catch (error) {
+    console.error('[Auth] Verification resend request failed:', error);
+    await waitForResponseFloor(startedAt);
+    return NextResponse.json({ error: 'Please try again in a moment.' }, { status: 500 });
+  }
+
+  // Known and unknown addresses get the same answer at the same pace.
+  await waitForResponseFloor(startedAt);
   return NextResponse.json(GENERIC_RESPONSE, { status: 202 });
 }

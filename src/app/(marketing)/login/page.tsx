@@ -98,11 +98,6 @@ function LoginForm() {
           Email verified. You can now log in with your password.
         </div>
       )}
-      {searchParams.get('verified') === '0' && (
-        <div className="mb-4 p-3 bg-amber-100 border border-amber-200 text-amber-900 rounded-xl text-sm">
-          That verification link is invalid or expired. You can request another below.
-        </div>
-      )}
       {message && (
         <div className="mb-4 p-3 bg-green-100 border border-green-200 text-green-800 rounded-xl text-sm">
           {message}

@@ -6,12 +6,15 @@ export type RateLimitTier =
   | 'strict'
   | 'standard'
   | 'relaxed'
-  | 'auth'
-  | 'auth-email'
+  | AuthRateLimitTier
   | 'photo-search'
   | 'photo-resolve'
   | 'tiktok-page'
   | 'share-link';
+
+/** Auth actions rate-limited in middleware, each with its own buckets. */
+export type AuthAction = 'register' | 'resend' | 'verify' | 'login' | 'oauth';
+export type AuthRateLimitTier = `auth-${AuthAction}-ip` | `auth-${Exclude<AuthAction, 'oauth'>}-email`;
 
 interface RateLimitConfig {
   requests: number;
@@ -20,8 +23,17 @@ interface RateLimitConfig {
 }
 
 const RATE_LIMIT_TIERS: Record<RateLimitTier, RateLimitConfig> = {
-  auth: { requests: 5, window: '1 h', prefix: 'rl:auth' },
-  'auth-email': { requests: 5, window: '1 h', prefix: 'rl:auth-email' },
+  // Per-IP buckets are per action and roomy enough for a household signing up
+  // together behind one address; the per-email buckets are what stay tight.
+  'auth-register-ip': { requests: 20, window: '1 h', prefix: 'rl:auth-register-ip' },
+  'auth-resend-ip': { requests: 20, window: '1 h', prefix: 'rl:auth-resend-ip' },
+  'auth-verify-ip': { requests: 20, window: '1 h', prefix: 'rl:auth-verify-ip' },
+  'auth-login-ip': { requests: 20, window: '1 h', prefix: 'rl:auth-login-ip' },
+  'auth-oauth-ip': { requests: 20, window: '1 h', prefix: 'rl:auth-oauth-ip' },
+  'auth-register-email': { requests: 5, window: '1 h', prefix: 'rl:auth-register-email' },
+  'auth-resend-email': { requests: 5, window: '1 h', prefix: 'rl:auth-resend-email' },
+  'auth-verify-email': { requests: 10, window: '1 h', prefix: 'rl:auth-verify-email' },
+  'auth-login-email': { requests: 10, window: '1 h', prefix: 'rl:auth-login-email' },
   strict: { requests: 5, window: '1 m', prefix: 'rl:strict' },
   standard: { requests: 30, window: '1 m', prefix: 'rl:std' },
   relaxed: { requests: 100, window: '1 m', prefix: 'rl:rel' },
@@ -36,8 +48,8 @@ const RATE_LIMIT_TIERS: Record<RateLimitTier, RateLimitConfig> = {
   'share-link': { requests: 30, window: '1 m', prefix: 'rl:share-link' },
 };
 
+// Auth endpoints are limited separately, per action, by checkAuthRequestLimit.
 const ROUTE_TIERS: Record<string, RateLimitTier> = {
-  '/api/auth/register': 'auth',
   // These were covered by a blanket '/api/upload' prefix entry alongside the now
   // deleted bare /api/upload route. Listed explicitly so removing that entry did
   // not silently drop them to the default 'relaxed' tier. Order matters:
@@ -212,7 +224,7 @@ export function rateLimitResponse(result: RateLimitResult): NextResponse {
 
 /** Route-specific buckets remain in force for beta testers; only the default tier is shared. */
 const TIERS_FOR_EVERYONE = new Set<RateLimitTier>([
-  'auth', 'auth-email', 'strict', 'standard', 'photo-search', 'photo-resolve', 'tiktok-page', 'share-link',
+  'strict', 'standard', 'photo-search', 'photo-resolve', 'tiktok-page', 'share-link',
 ]);
 
 export function getRouteTier(pathname: string, userId?: string): RateLimitTier {

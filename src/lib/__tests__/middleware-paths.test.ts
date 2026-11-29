@@ -1,4 +1,4 @@
-import { isAuthRateLimitedPath, isPublicPath, isStaticAssetPath } from '../middleware-paths';
+import { isBotIdProxyPath, isPublicPath, isStaticAssetPath } from '../middleware-paths';
 
 describe('middleware path classification', () => {
   it('skips known static paths but never treats API paths as static', () => {
@@ -7,19 +7,25 @@ describe('middleware path classification', () => {
     expect(isStaticAssetPath('/photo.webp')).toBe(true);
     expect(isStaticAssetPath('/api/places/abc.def')).toBe(false);
     expect(isStaticAssetPath('/api/export/file.csv')).toBe(false);
+    expect(isStaticAssetPath('/api/photos/x.png')).toBe(false);
+    // A dot alone no longer exempts a path from auth and rate limiting.
+    expect(isStaticAssetPath('/library/some.place')).toBe(false);
   });
 
-  it('marks auth entry points for IP and email rate limiting', () => {
-    for (const path of [
-      '/api/auth/register',
-      '/api/auth/resend-verification',
-      '/api/auth/verify-email',
-      '/api/auth/callback/credentials',
-      '/api/auth/signin/google',
-    ]) {
-      expect(isAuthRateLimitedPath(path)).toBe(true);
+  it('lets the BotID challenge proxy through for signed-out visitors', () => {
+    expect(isBotIdProxyPath('/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3/a-4-a/c.js')).toBe(true);
+    expect(isBotIdProxyPath('/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3/verify')).toBe(true);
+    expect(isBotIdProxyPath('/library')).toBe(false);
+  });
+
+  it('matches the proxy prefix withBotId configures', async () => {
+    const { withBotId } = await import('botid/next/config');
+    const rewrites = await withBotId({}).rewrites?.();
+    expect(Array.isArray(rewrites) && rewrites.length).toBeTruthy();
+    if (!Array.isArray(rewrites)) return;
+    for (const { source } of rewrites) {
+      expect(isBotIdProxyPath(source)).toBe(true);
     }
-    expect(isAuthRateLimitedPath('/api/auth/callback/google')).toBe(false);
   });
 
   it('keeps the email confirmation page public', () => {

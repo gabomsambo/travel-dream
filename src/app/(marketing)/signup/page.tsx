@@ -80,7 +80,7 @@ function SignupForm() {
 
       {message && (
         <div className="mb-4 p-3 bg-green-100 border border-green-200 text-green-800 rounded-xl text-sm">
-          {message} Check your inbox, then <Link href={loginHref} className="font-semibold underline">log in</Link>.
+          {message} Open the link in that email and confirm with the password you just chose. No email? You can resend it from the <Link href={loginHref} className="font-semibold underline">log in</Link> page.
         </div>
       )}
 

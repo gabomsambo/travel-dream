@@ -4,19 +4,19 @@ import { AREA_KINDS } from '@/lib/link-import/place-filter'
 
 function taggedVenueKind(category: string | undefined): GeminiExtractionResult['places'][number]['kind'] | null {
   const value = category?.toLocaleLowerCase() ?? ''
-  if (!value || /\b(place and address|address|district|region|country|city|neighbou?rhood|locality|province|state|area)\b/.test(value)) {
+  if (/\b(place and address|address|district|region|country|city|neighbou?rhood|locality|province|state|area)\b/.test(value)) {
     return null
   }
-  if (/hotel|accommodation|resort|hostel|inn|guest.?house/.test(value)) return 'hotel'
+  if (/\binn\b|hotel|accommodation|resort|hostel|guest.?house/.test(value)) return 'hotel'
   if (/cafe|coffee|bakery/.test(value)) return 'cafe'
   if (/bar|pub|drink/.test(value)) return 'bar'
-  if (/restaurant|food|dining/.test(value)) return 'restaurant'
+  if (/restaurant|food|dining|dinner/.test(value)) return 'restaurant'
   if (/garden|park/.test(value)) return 'park'
   if (/museum|gallery/.test(value)) return 'museum'
   if (/market/.test(value)) return 'market'
   if (/tour|experience/.test(value)) return 'experience'
   if (/attraction|landmark|monument|historic|temple|church|palace|castle|sight/.test(value)) return 'landmark'
-  return null
+  return 'landmark'
 }
 
 /** Add TikTok's tagged POI to extraction even when Gemini misses the metadata. */

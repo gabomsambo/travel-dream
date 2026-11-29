@@ -305,9 +305,62 @@ describe('GooglePlacesEnrichmentService', () => {
         googleTypes: ['lodging', 'point_of_interest', 'establishment'],
       });
     });
-  });
 
-  // ── Caching ────────────────────────────────────────────────────────────
+    it('uses a name-only hit only to classify the place, not to pin or link it', async () => {
+      const place = makePlace({ name: 'Manteigaria', city: null, country: null, admin: null });
+      mockFetchSequence(
+        makeAutocompleteResponse('ChIJ_cafe'),
+        makeDetailsResponse({
+          place_id: 'ChIJ_cafe',
+          types: ['cafe', 'establishment'],
+          geometry: { location: { lat: 38.71, lng: -9.14 } },
+        }),
+      );
+
+      const promise = service.enrichPlaces([place], 'user-a', undefined, { allowNameOnly: true });
+      await jest.runAllTimersAsync();
+      const [result] = await promise;
+
+      expect(result.googleTypes).toEqual(['cafe', 'establishment']);
+      expect(result.googlePlaceId).toBeNull();
+      expect(result.coords).toBeNull();
+      expect(result.address).toBeNull();
+      expect(result.city).toBeNull();
+    });
+
+    it('flags a name-only hit that returned no types as unverified', async () => {
+      const place = makePlace({ name: 'Alfama', city: null, country: null });
+      mockFetchSequence(
+        makeAutocompleteResponse('ChIJ_alfama'),
+        makeDetailsResponse({ place_id: 'ChIJ_alfama', types: [] }),
+      );
+
+      const promise = service.enrichPlaces([place], 'user-a', undefined, { allowNameOnly: true });
+      await jest.runAllTimersAsync();
+      const [result] = await promise;
+
+      expect(result.googleNameOnly).toBe(true);
+      expect(result.googleTypes).toEqual([]);
+      expect(result.googlePlaceId).toBeNull();
+      expect(result.coords).toBeNull();
+    });
+
+    it('still enriches a located place when Google returns no types', async () => {
+      const place = makePlace();
+      mockFetchSequence(
+        makeAutocompleteResponse('ChIJ_located'),
+        makeDetailsResponse({ place_id: 'ChIJ_located', types: [] }),
+      );
+
+      const promise = service.enrichPlaces([place]);
+      await jest.runAllTimersAsync();
+      const [result] = await promise;
+
+      expect(result.googlePlaceId).toBe('ChIJ_located');
+      expect(result.coords).toEqual({ lat: 35.6595, lon: 139.7004 });
+      expect(result.googleNameOnly).toBeUndefined();
+    });
+  });
 
   describe('caching', () => {
     it('uses the cache for duplicate name|city|country lookups', async () => {

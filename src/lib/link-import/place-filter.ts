@@ -99,23 +99,35 @@ export function selectTikTokPhotoPlaces<T extends {
   return ordered;
 }
 
+function slideNameKeys(name: string): Set<string> {
+  const keys = new Set<string>();
+  const add = (value: string) => {
+    const key = normalizedLocation(value);
+    if (key) keys.add(key);
+  };
+  add(name);
+  const comma = name.indexOf(',');
+  if (comma > 0) add(name.slice(0, comma));
+  return keys;
+}
+
 /**
  * The one known place a carousel slide depicts, by the slide's own read. An
- * unmatched slide falls back to the post's first known place (tagged, else the
- * post's main place).
+ * ambiguous or unmatched slide falls back to the post's first known place
+ * (tagged, else the post's main place).
  */
 export function selectTikTokPhotoPlaceForSlide<T extends { name: string }>(
   knownPlaces: T[],
   extractedNames: string[],
 ): T | null {
   if (knownPlaces.length === 0) return null;
+  const matches: T[] = [];
   for (const name of extractedNames) {
-    const key = normalizedLocation(name);
-    if (!key) continue;
-    const match = knownPlaces.find((place) => normalizedLocation(place.name) === key);
-    if (match) return match;
+    const keys = slideNameKeys(name);
+    const match = knownPlaces.find((place) => keys.has(normalizedLocation(place.name)));
+    if (match && !matches.includes(match)) matches.push(match);
   }
-  return knownPlaces[0];
+  return matches.length === 1 ? matches[0] : knownPlaces[0];
 }
 
 /** Filter extraction-only geography before it can reach Google or place deduplication. */
@@ -131,8 +143,12 @@ export function isGoogleAreaResult(types: string[] | undefined): boolean {
   return hasAreaType && !hasVenueType;
 }
 
+function isUnverifiedNameOnlyPlace(place: { googleTypes?: string[]; googleNameOnly?: boolean }): boolean {
+  return Boolean(place.googleNameOnly && !place.googleTypes?.length);
+}
+
 export function filterSocialLinkEnrichedPlaces(places: PipelinePlace[]): PipelinePlace[] {
-  return places.filter((place) => !isGoogleAreaResult(place.googleTypes));
+  return places.filter((place) => !isGoogleAreaResult(place.googleTypes) && !isUnverifiedNameOnlyPlace(place));
 }
 
 /**
@@ -143,5 +159,8 @@ export function filterSocialLinkExtractedPlaces(
   extracted: GeminiExtractedPlace[],
   enriched: PipelinePlace[],
 ): GeminiExtractedPlace[] {
-  return extracted.filter((_, index) => !isGoogleAreaResult(enriched[index]?.googleTypes));
+  return extracted.filter((_, index) => {
+    const place = enriched[index];
+    return !isGoogleAreaResult(place?.googleTypes) && !isUnverifiedNameOnlyPlace(place ?? {});
+  });
 }

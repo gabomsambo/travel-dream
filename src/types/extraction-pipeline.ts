@@ -29,6 +29,7 @@ export interface PipelinePlace extends GeminiExtractedPlace {
   googlePlaceId: string | null;
   /** Google result types let social-link extraction discard broad geography. */
   googleTypes?: string[];
+  googleNameOnly?: boolean;
 }
 
 // Metadata about the source image

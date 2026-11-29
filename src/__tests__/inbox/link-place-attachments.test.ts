@@ -150,7 +150,7 @@ describe('createPlacesFromPipeline link attachments', () => {
     await insertPhoto('src_carousel_second', 'https://private.example.test/slide-2.jpg', 1);
     await insertPhoto('src_carousel_first', 'https://private.example.test/slide-1.jpg', 0);
 
-    await createPlacesFromPipeline([pipelinePlace({ name: 'Manteigaria' })], 'src_carousel_second', ALICE.id);
+    await createPlacesFromPipeline([pipelinePlace({ name: 'Manteigaria, Lisbon' })], 'src_carousel_second', ALICE.id);
     await createPlacesFromPipeline([pipelinePlace({ name: 'Hotel Aurora' })], 'src_carousel_first', ALICE.id);
 
     expect(await execute(`SELECT place_id FROM sources_to_places WHERE source_id = ?`, ['src_carousel_first'])).toMatchObject({

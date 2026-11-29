@@ -26,8 +26,16 @@ function redisStub(now: () => number = Date.now) {
       return 'OK';
     }),
     del: jest.fn(async (...keys: string[]) => keys.reduce((count, key) => count + Number(values.delete(key)), 0)),
-    eval: jest.fn(async (_script: string, keys: string[], args: string[]) => {
+    eval: jest.fn(async (script: string, keys: string[], args: string[]) => {
       const key = keys[0];
+      if (script.includes('SADD')) {
+        const existing = values.get(key);
+        const live = existing && (existing.expiresAt === undefined || existing.expiresAt > now());
+        const set = live ? existing.value as Set<string> : new Set<string>();
+        set.add(args[0]);
+        values.set(key, { value: set, expiresAt: now() + Number(args[1]) });
+        return set.size;
+      }
       if (values.get(key)?.value !== args[0]) return 0;
       values.delete(key);
       return 1;
@@ -62,5 +70,18 @@ describe('Instagram preview Upstash guardrails', () => {
     expect(values.has('instagram:preview:v1:breaker:until')).toBe(true);
     await guardrails.clearBreaker();
     expect(await guardrails.isBreakerOpen()).toBe(false);
+  });
+
+  it('counts distinct login-walled posts in a window and resets on clear', async () => {
+    let clock = 1_000_000;
+    const { redis } = redisStub(() => clock);
+    const guardrails = createInstagramPreviewGuardrails(redis, () => clock);
+    await expect(guardrails.recordLoginWall('post-a')).resolves.toBe(1);
+    await expect(guardrails.recordLoginWall('post-a')).resolves.toBe(1);
+    await expect(guardrails.recordLoginWall('post-b')).resolves.toBe(2);
+    await guardrails.clearBreaker();
+    await expect(guardrails.recordLoginWall('post-c')).resolves.toBe(1);
+    clock += 15 * 60 * 1_000;
+    await expect(guardrails.recordLoginWall('post-d')).resolves.toBe(1);
   });
 });

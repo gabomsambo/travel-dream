@@ -8,6 +8,8 @@ const TRANSIENT_CACHE_MS = 15 * 60 * 1000;
 const THROTTLE_MS = 10_000;
 const BREAKER_INITIAL_MS = 15 * 60 * 1000;
 const BREAKER_MAX_MS = 6 * 60 * 60 * 1000;
+const LOGIN_WALL_WINDOW_MS = 15 * 60 * 1000;
+export const INSTAGRAM_PREVIEW_LOGIN_WALL_LIMIT = 3;
 const PREFIX = 'instagram:preview:v1';
 
 export interface InstagramPreviewCacheEntry {
@@ -28,6 +30,7 @@ export interface InstagramPreviewGuardrails {
   isBreakerOpen(): Promise<boolean>;
   openBreaker(): Promise<number>;
   clearBreaker(): Promise<void>;
+  recordLoginWall(postId: string): Promise<number>;
   reserveRequestSlot(): Promise<string | null>;
   releaseRequestSlot(token: string): Promise<void>;
 }
@@ -58,7 +61,15 @@ export function createInstagramPreviewGuardrails(
       return duration;
     },
     async clearBreaker() {
-      await redis.del(`${PREFIX}:breaker:until`, `${PREFIX}:breaker:level`);
+      await redis.del(`${PREFIX}:breaker:until`, `${PREFIX}:breaker:level`, `${PREFIX}:login-walls`);
+    },
+    async recordLoginWall(postId) {
+      const count = await redis.eval(
+        "redis.call('SADD', KEYS[1], ARGV[1]); redis.call('PEXPIRE', KEYS[1], ARGV[2]); return redis.call('SCARD', KEYS[1])",
+        [`${PREFIX}:login-walls`],
+        [postId, String(LOGIN_WALL_WINDOW_MS)],
+      );
+      return typeof count === 'number' ? count : Number(count) || 0;
     },
     async reserveRequestSlot() {
       const token = `${now()}:${randomUUID()}`;

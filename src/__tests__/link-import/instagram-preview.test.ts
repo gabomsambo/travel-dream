@@ -47,20 +47,28 @@ function link(url = 'https://www.instagram.com/p/POSTfixture1/') {
 
 function guardrailStub() {
   const cache = new Map<string, { details?: object; reason?: string }>();
+  const loginWalls = new Set<string>();
   let breakerOpen = false;
   const guardrails = {
     cache,
+    loginWalls,
     getCache: jest.fn(async (id: string) => cache.get(id)),
     setCache: jest.fn(async (id: string, entry: { details?: object; reason?: string }) => { cache.set(id, entry); }),
     isBreakerOpen: jest.fn(async () => breakerOpen),
     openBreaker: jest.fn(async () => { breakerOpen = true; return 15 * 60_000; }),
-    clearBreaker: jest.fn(async () => { breakerOpen = false; }),
+    clearBreaker: jest.fn(async () => { breakerOpen = false; loginWalls.clear(); }),
+    recordLoginWall: jest.fn(async (id: string) => {
+      loginWalls.add(id);
+      return loginWalls.size;
+    }),
     reserveRequestSlot: jest.fn(async () => 'slot-1'),
     releaseRequestSlot: jest.fn(async () => undefined),
   } as unknown as InstagramPreviewGuardrails & {
     cache: Map<string, { details?: object; reason?: string }>;
+    loginWalls: Set<string>;
     openBreaker: jest.Mock;
     clearBreaker: jest.Mock;
+    recordLoginWall: jest.Mock;
     reserveRequestSlot: jest.Mock;
     releaseRequestSlot: jest.Mock;
   };
@@ -130,17 +138,18 @@ describe('Instagram preview provider', () => {
     expect(JSON.stringify(cache.get('POSTfixture1'))).not.toContain('oe=');
   });
 
-  it('opens the breaker on a login wall and negative-caches the blocked read', async () => {
+  it('negative-caches one login wall without opening the shared breaker', async () => {
     const { provider, guardrails, cache } = setup(jest.fn(async () => response(html('login-wall.html'))));
     await expect(provider.getDetails(link(), { userId: 'alice' })).resolves.toMatchObject({ empty: true, reason: 'blocked' });
-    expect(guardrails.openBreaker).toHaveBeenCalledTimes(1);
+    expect(guardrails.openBreaker).not.toHaveBeenCalled();
+    expect(guardrails.recordLoginWall).toHaveBeenCalledWith('POSTfixture1');
     expect(cache.get('POSTfixture1')).toEqual({ reason: 'blocked' });
   });
 
   it('blocks the live login document instead of caching its signup description as the caption', async () => {
     const { provider, guardrails, cache } = setup(jest.fn(async () => response(html('login-document.html'))));
     await expect(provider.getDetails(link(), { userId: 'alice' })).resolves.toMatchObject({ empty: true, reason: 'blocked' });
-    expect(guardrails.openBreaker).toHaveBeenCalledTimes(1);
+    expect(guardrails.openBreaker).not.toHaveBeenCalled();
     expect(cache.get('POSTfixture1')).toEqual({ reason: 'blocked' });
     expect(guardrails.setCache).not.toHaveBeenCalledWith(
       'POSTfixture1',
@@ -149,17 +158,45 @@ describe('Instagram preview provider', () => {
     );
   });
 
-  it('does not follow a redirect onto the login or challenge page', async () => {
+  it('does not follow a redirect onto the login page and keeps the breaker closed', async () => {
     const fetcher = jest.fn(async () => response(null, 302, { location: '/accounts/login/' }));
+    const { provider, guardrails } = setup(fetcher);
+    await expect(provider.getDetails(link(), { userId: 'alice' })).resolves.toMatchObject({ empty: true, reason: 'blocked' });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(guardrails.openBreaker).not.toHaveBeenCalled();
+  });
+
+  it('opens the breaker on a redirect onto the challenge page', async () => {
+    const fetcher = jest.fn(async () => response(null, 302, { location: '/challenge/?next=%2F' }));
     const { provider, guardrails } = setup(fetcher);
     await expect(provider.getDetails(link(), { userId: 'alice' })).resolves.toMatchObject({ empty: true, reason: 'blocked' });
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(guardrails.openBreaker).toHaveBeenCalledTimes(1);
   });
 
+  it('opens the shared breaker once login walls hit distinct posts', async () => {
+    const fetcher = jest.fn(async () => response(html('login-wall.html')));
+    const { provider, guardrails } = setup(fetcher);
+    await provider.getDetails(link('https://www.instagram.com/p/POSTfixture1/'), { userId: 'alice' });
+    await provider.getDetails(link('https://www.instagram.com/p/POSTfixture2/'), { userId: 'alice' });
+    expect(guardrails.openBreaker).not.toHaveBeenCalled();
+    await provider.getDetails(link('https://www.instagram.com/p/POSTfixture3/'), { userId: 'alice' });
+    expect(guardrails.openBreaker).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not count the same post as several login walls', async () => {
+    const fetcher = jest.fn(async () => response(html('login-wall.html')));
+    const { provider, guardrails } = setup(fetcher);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await provider.getDetails(link('https://www.instagram.com/p/POSTfixture1/'), { userId: 'alice', forceRefresh: true });
+    }
+    expect(guardrails.openBreaker).not.toHaveBeenCalled();
+  });
+
   it('does not invent an author from the generic Instagram title on a login page', async () => {
-    const { provider, cache } = setup(jest.fn(async () => response(html('login-title.html'))));
+    const { provider, guardrails, cache } = setup(jest.fn(async () => response(html('login-title.html'))));
     await expect(provider.getDetails(link(), { userId: 'alice' })).resolves.toMatchObject({ empty: true, reason: 'blocked' });
+    expect(guardrails.openBreaker).not.toHaveBeenCalled();
     expect(cache.get('POSTfixture1')).toEqual({ reason: 'blocked' });
   });
 

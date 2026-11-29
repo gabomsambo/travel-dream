@@ -10,6 +10,7 @@ import type { LinkDetailsProvider } from '../details';
 import {
   getInstagramPreviewGuardrails,
   INSTAGRAM_PREVIEW_CACHE_TTLS,
+  INSTAGRAM_PREVIEW_LOGIN_WALL_LIMIT,
   type InstagramPreviewGuardrails,
 } from '../instagram-preview-guardrails';
 import { InstagramPreviewMetadataSchema, type InstagramPreviewMetadata } from '../instagram-preview-schemas';
@@ -18,9 +19,11 @@ const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
 const REQUEST_TIMEOUT_MS = 8_000;
 const READ_BUDGET_MS = 25_000;
-const BLOCK_MARKER = /log\s*in\s+to\s+(?:continue|view|see|instagram)|log\s*into\s+(?:continue|view|see|instagram)|login\s+to\s+(?:continue|view|see)|sign\s+up\s+to\s+see|challenge_required|temporarily\s+blocked|request\s+blocked|please\s+wait\s+a\s+few\s+minutes/i;
+const LOGIN_TEXT_MARKER = /log\s*in\s+to\s+(?:continue|view|see|instagram)|log\s*into\s+(?:continue|view|see|instagram)|login\s+to\s+(?:continue|view|see)|sign\s+up\s+to\s+see/i;
+const CHALLENGE_TEXT_MARKER = /challenge_required|temporarily\s+blocked|request\s+blocked|please\s+wait\s+a\s+few\s+minutes/i;
 const LOGIN_DESCRIPTION = /create\s+an\s+account\s+or\s+log\s*in\s+to\s+instagram|share\s+what\s+you'?re\s+into\s+with\s+the\s+people\s+who\s+get\s+you/i;
-const LOGIN_PATH = /^\/(?:accounts|challenge)/i;
+const LOGIN_PATH = /^\/accounts/i;
+const CHALLENGE_PATH = /^\/challenge/i;
 const CONTENT_HOSTS = new Set(['www.instagram.com', 'instagram.com']);
 const IMAGE_HOST_SUFFIX = '.cdninstagram.com';
 const USER_AGENT = 'TravelDreamLinkPreview/1.0 (+https://tabidreams.com)';
@@ -35,6 +38,7 @@ type FetchOutcome =
   | { kind: 'body'; body: string; status: number }
   | { kind: 'http'; status: number; body?: string }
   | { kind: 'throttled' }
+  | { kind: 'login' }
   | { kind: 'blocked' }
   | { kind: 'daily-limit' }
   | { kind: 'allowance-unreadable' }
@@ -56,7 +60,7 @@ interface ProviderDeps {
 
 type ParseOutcome =
   | { ok: true; details: LinkDetails; previewImageUrl?: string }
-  | { ok: false; reason: 'blocked' | 'format_changed'; loginWall: boolean };
+  | { ok: false; reason: 'blocked' | 'format_changed'; wall: 'login' | 'challenge' | null };
 
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -213,7 +217,8 @@ async function requestInstagramHtml(
         next = null;
       }
       if (!next || hop === MAX_REDIRECTS) return { kind: 'redirect-error' };
-      if (LOGIN_PATH.test(next.pathname)) return { kind: 'blocked' };
+      if (CHALLENGE_PATH.test(next.pathname)) return { kind: 'blocked' };
+      if (LOGIN_PATH.test(next.pathname)) return { kind: 'login' };
       current = next.toString();
       continue;
     }
@@ -341,7 +346,7 @@ function authorNameFrom(metadata: InstagramPreviewMetadata): string | undefined 
 
 function parsePreview(body: string): ParseOutcome {
   const metadata = metadataFromHtml(body);
-  if (!metadata) return { ok: false, reason: 'format_changed', loginWall: false };
+  if (!metadata) return { ok: false, reason: 'format_changed', wall: null };
   const rawTitle = nonEmpty(metadata.ogTitle, 1_500) ?? nonEmpty(metadata.twitterTitle, 500);
   const title = rawTitle?.toLowerCase() === 'instagram' ? undefined : rawTitle;
   let caption: string | undefined;
@@ -365,8 +370,14 @@ function parsePreview(body: string): ParseOutcome {
     ...(authorHandle ? { authorHandle } : {}),
   };
   if (Object.keys(details).length === 0) {
-    const loginWall = hasLoginDescription || BLOCK_MARKER.test(visiblePageText(body));
-    return { ok: false, reason: loginWall ? 'blocked' : 'format_changed', loginWall };
+    const pageText = visiblePageText(body);
+    const wall: 'login' | 'challenge' | null =
+      CHALLENGE_TEXT_MARKER.test(pageText)
+        ? 'challenge'
+        : hasLoginDescription || LOGIN_TEXT_MARKER.test(pageText)
+          ? 'login'
+          : null;
+    return { ok: false, reason: wall ? 'blocked' : 'format_changed', wall };
   }
   const previewImageUrl = validInstagramImageUrl(metadata.ogImage ?? metadata.twitterImage);
   return { ok: true, details, ...(previewImageUrl ? { previewImageUrl } : {}) };
@@ -381,6 +392,15 @@ async function cacheNegative(
   const existing = await guardrails.getCache(postId);
   if (existing?.details) return;
   await guardrails.setCache(postId, { reason }, ttlMs);
+}
+
+async function recordLoginWall(
+  guardrails: InstagramPreviewGuardrails,
+  postId: string,
+): Promise<void> {
+  await cacheNegative(guardrails, postId, 'blocked', INSTAGRAM_PREVIEW_CACHE_TTLS.transient);
+  const walledPosts = await guardrails.recordLoginWall(postId);
+  if (walledPosts >= INSTAGRAM_PREVIEW_LOGIN_WALL_LIMIT) await guardrails.openBreaker();
 }
 
 export function createInstagramPreviewProvider(deps: ProviderDeps = {}): LinkDetailsProvider {
@@ -439,6 +459,10 @@ export function createInstagramPreviewProvider(deps: ProviderDeps = {}): LinkDet
             return charged;
           },
         });
+        if (outcome.kind === 'login') {
+          await recordLoginWall(guardrails, link.postId!);
+          return { empty: true, reason: 'blocked' };
+        }
         if (outcome.kind === 'blocked') {
           await guardrails.openBreaker();
           await cacheNegative(guardrails, link.postId!, 'blocked', INSTAGRAM_PREVIEW_CACHE_TTLS.transient);
@@ -456,11 +480,14 @@ export function createInstagramPreviewProvider(deps: ProviderDeps = {}): LinkDet
         if (outcome.kind === 'body' && outcome.status >= 200 && outcome.status < 300) {
           const parsed = parsePreview(outcome.body);
           if (!parsed.ok) {
-            if (parsed.reason === 'blocked') await guardrails.openBreaker();
-            const ttl = parsed.reason === 'blocked'
-              ? INSTAGRAM_PREVIEW_CACHE_TTLS.transient
-              : INSTAGRAM_PREVIEW_CACHE_TTLS.transient;
-            await cacheNegative(guardrails, link.postId!, parsed.reason, ttl);
+            if (parsed.wall === 'challenge') {
+              await guardrails.openBreaker();
+              await cacheNegative(guardrails, link.postId!, parsed.reason, INSTAGRAM_PREVIEW_CACHE_TTLS.transient);
+            } else if (parsed.wall === 'login') {
+              await recordLoginWall(guardrails, link.postId!);
+            } else {
+              await cacheNegative(guardrails, link.postId!, parsed.reason, INSTAGRAM_PREVIEW_CACHE_TTLS.transient);
+            }
             return { empty: true, reason: parsed.reason };
           }
           await guardrails.clearBreaker();
@@ -528,7 +555,9 @@ export async function inspectInstagramPreview(
       } catch {
         body = '';
       }
-      const loginWall = response.status === 401 || BLOCK_MARKER.test(visiblePageText(body));
+      const pageText = visiblePageText(body);
+      const loginWall = response.status === 401 ||
+        LOGIN_TEXT_MARKER.test(pageText) || CHALLENGE_TEXT_MARKER.test(pageText);
       return { status: response.status, loginWall, parsed: false };
     }
     if (response.status >= 300 && response.status < 400) {
@@ -540,7 +569,7 @@ export async function inspectInstagramPreview(
     const parsed = parsePreview(body);
     return {
       status: response.status,
-      loginWall: !parsed.ok && parsed.loginWall,
+      loginWall: !parsed.ok && parsed.wall !== null,
       parsed: parsed.ok,
     };
   } catch {

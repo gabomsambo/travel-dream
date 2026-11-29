@@ -15,13 +15,13 @@ const dropEmpty = (val: unknown) =>
 const ReservationSchema = z.preprocess(dropEmpty, z.object({
   reservationDate: z.string().max(500).regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid date format (YYYY-MM-DD)'),
   reservationTime: z.string().max(500).optional(),
-  confirmationNumber: z.string().max(500).optional(),
+  confirmationNumber: z.string().max(200).optional(),
   status: z.enum(['confirmed', 'pending', 'cancelled', 'completed']).optional(),
   partySize: z.number().int().positive().optional(),
-  bookingPlatform: z.string().max(500).optional(),
+  bookingPlatform: z.string().max(100).optional(),
   bookingUrl: httpUrlSchema.optional(),
   specialRequests: z.string().max(1000).optional(),
-  totalCost: z.string().max(500).optional(),
+  totalCost: z.string().max(50).optional(),
   notes: z.string().max(1000).optional(),
 }));
 

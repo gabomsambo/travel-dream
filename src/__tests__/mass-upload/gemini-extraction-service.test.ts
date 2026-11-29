@@ -86,12 +86,14 @@ describe('GeminiExtractionService', () => {
     expect(result.places[24].name).toBe('Place 24');
   });
 
-  it('rejects model output with an excessive place count before normalization', async () => {
+  it('bounds a paid response well over the cap instead of failing the screenshot', async () => {
     mockGenerateContent.mockResolvedValue(
       createGeminiResponse(Array.from({ length: 101 }, (_, i) => ({ ...validPlace, name: `Place ${i}` }))),
     );
 
-    await expect(service.extractFromImage(pngBuffer, 'test.png', 'user-a')).rejects.toThrow();
+    const result = await service.extractFromImage(pngBuffer, 'test.png', 'user-a');
+    expect(result.places).toHaveLength(25);
+    expect(result.places[24].name).toBe('Place 24');
   });
 
   it('treats a missing, non-array, or non-object place payload as an empty extraction', async () => {

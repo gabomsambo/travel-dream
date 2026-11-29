@@ -2,14 +2,30 @@ import { z } from 'zod';
 
 const MAX_URL_LENGTH = 2048;
 
-/** Canonical HTTP(S) href, treating a bare host as https, or null for any other input. */
+const SCHEME_PREFIX = /^[a-z][a-z\d+.-]*:/i;
+
+/**
+ * Canonical HTTP(S) href. A schemeless dotted host is read as https, a dotted
+ * "host:port" keeps its port, and anything else (javascript:, ftp:, placeholders
+ * such as "N/A" or "none") becomes null.
+ */
 export function normalizeHttpUrl(value: string): string | null {
   const raw = value.trim();
   if (!raw) return null;
-  const candidate = /^[a-z][a-z\d+.-]*:/i.test(raw) ? raw : `https://${raw}`;
+
+  let candidate: string;
+  if (SCHEME_PREFIX.test(raw)) {
+    const beforeColon = raw.slice(0, raw.indexOf(':'));
+    candidate = beforeColon.includes('.') ? `https://${raw}` : raw;
+  } else {
+    if (!raw.includes('.')) return null;
+    candidate = `https://${raw}`;
+  }
+
   try {
     const url = new URL(candidate);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return url.hostname.includes('.') ? url.href : null;
   } catch {
     return null;
   }

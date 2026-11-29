@@ -22,7 +22,7 @@ describe('web app manifest', () => {
 
   it('registers /share-target as a GET share target reading title, text and url', () => {
     expect(m.share_target).toEqual({
-      action: '/share-target',
+      action: '/share-target?src=pwa',
       method: 'GET',
       params: { title: 'title', text: 'text', url: 'url' },
     });

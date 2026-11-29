@@ -2025,6 +2025,46 @@ export async function createPlacesFromPipeline(
             handle: meta.tiktokPhotoImport.handle,
           }
         : undefined;
+      const knownPhotoPlaceIds: string[] = source.type === 'screenshot'
+        ? Array.from(new Set<string>(meta?.tiktokPhotoImport?.knownPlaceIds ?? []))
+        : [];
+      if (screenshotUri && knownPhotoPlaceIds.length > 0) {
+        // A carousel already linked to places by its post should not mint a
+        // different place from every ambiguous slide. Still read each image;
+        // attach its evidence only to the post's user-owned place candidates.
+        const knownPlaces = await tx.select().from(places).where(and(
+          eq(places.userId, userId),
+          inArray(places.id, knownPhotoPlaceIds),
+        )) as Place[];
+        const links = knownPlaces.map((place) => ({ sourceId, placeId: place.id }));
+        if (links.length > 0) await tx.insert(sourcesToPlaces).values(links).onConflictDoNothing();
+        if (knownPlaces.length > 0) {
+          const priorPhotoLinks = await tx.select({ placeId: attachments.placeId }).from(attachments).where(and(
+            inArray(attachments.placeId, knownPlaces.map((place) => place.id)),
+            eq(attachments.uri, screenshotUri),
+          ));
+          const priorPhotoPlaceIds = new Set<string>(priorPhotoLinks.map((attachment: { placeId: string }) => attachment.placeId));
+          const newPhotos = knownPlaces.filter((place) => !priorPhotoPlaceIds.has(place.id));
+          if (newPhotos.length > 0) await tx.insert(attachments).values(newPhotos.map((place) => ({
+            placeId: place.id,
+            type: 'photo' as const,
+            uri: screenshotUri,
+            filename: meta?.uploadInfo?.originalName || 'TikTok photo.jpg',
+            mimeType: meta?.uploadInfo?.mimeType || 'image/jpeg',
+            fileSize: meta?.uploadInfo?.fileSize || null,
+            thumbnailUri: meta?.uploadInfo?.thumbnailPath || meta?.massUpload?.thumbnailUrl || null,
+            isPrimary: 0,
+            ...(tiktokAttribution ? { source: 'tiktok' as const, attribution: tiktokAttribution } : {}),
+          })));
+          await tx.update(sourcesCurrentSchema)
+            .set({ meta: metaSettingMassUploadOutcome({
+              created: [],
+              linked: knownPlaces.map((place) => ({ placeId: place.id, reason: 'exact_name_city_country' })),
+            }) })
+            .where(and(eq(sourcesCurrentSchema.id, sourceId), eq(sourcesCurrentSchema.userId, userId)));
+        }
+        return Object.assign(knownPlaces, { createdCount: 0 }) as CreatePlacesFromPipelineResult;
+      }
       const resolvedPlaces: Place[] = [];
       const createdIds = new Set(recordedCreatedPlaceIds(meta));
       const linkedByPlaceId = new Map<string, LinkReason>();

@@ -13,6 +13,7 @@ type SiblingOutcome = 'added' | 'archived' | 'skipped' | 'removed' | 'merged'
 interface ScreenshotEvidenceProps {
   url: string | null
   name: string | null
+  evidenceLabel?: string
   createdAt: string | null
   placeName: string
   siblings: ReviewScreenshotSibling[]
@@ -47,6 +48,7 @@ function ShotImage({ url, alt, className }: { url: string; alt: string; classNam
 export function ScreenshotEvidence({
   url,
   name,
+  evidenceLabel = 'From your screenshot',
   createdAt,
   placeName,
   siblings,
@@ -84,7 +86,7 @@ export function ScreenshotEvidence({
           </span>
         )}
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold">From your screenshot</span>
+          <span className="block text-sm font-semibold">{evidenceLabel}</span>
           <span className="mt-0.5 block truncate text-xs text-muted-foreground">
             {available ? countLabel : 'Screenshot unavailable'}
           </span>
@@ -98,7 +100,7 @@ export function ScreenshotEvidence({
 
       <div className="hidden overflow-hidden rounded-2xl border bg-card shadow-sm xl:sticky xl:top-24 xl:block">
         <div className="px-4 pb-4 pt-4">
-          <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">From your screenshot</h2>
+          <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">{evidenceLabel}</h2>
           {available && url ? (
             <button
               type="button"
@@ -125,7 +127,7 @@ export function ScreenshotEvidence({
           {several && (
             <div className="mt-4">
               <h3 className="text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">
-                In this screenshot · {shown.length} places
+                {evidenceLabel === 'From this TikTok post' ? 'In this TikTok post' : 'In this screenshot'} · {shown.length} places
               </h3>
               <ul className="mt-2.5 flex flex-col gap-1.5">
                 {shown.map((sibling) => {

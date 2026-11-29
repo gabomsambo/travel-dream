@@ -27,7 +27,7 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
     share_target: {
-      action: '/share-target',
+      action: '/share-target?src=pwa',
       method: 'GET',
       params: { title: 'title', text: 'text', url: 'url' },
     },

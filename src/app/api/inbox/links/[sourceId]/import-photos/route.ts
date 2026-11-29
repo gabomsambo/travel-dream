@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'crypto';
 import { NextRequest, NextResponse, after } from 'next/server';
 import sharp from 'sharp';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
+import { places, sourcesToPlaces } from '@/db/schema';
 import { sourcesCurrentSchema } from '@/db/schema/sources-current';
 import { requireAuthForApi, isAuthError } from '@/lib/auth-helpers';
 import { forUser } from '@/lib/tenant-db';
@@ -282,6 +283,30 @@ export async function POST(
     const handle = (details.authorHandle ?? parsed.link.handle ?? storedLink?.handle ?? '').replace(/^@/, '');
     if (!handle) throw new PhotoImportError('TikTok creator handle is missing', 502);
     const postUrl = storedLink?.canonicalUrl ?? parsed.link.canonicalUrl;
+    const tdb = forUser(user.id);
+    const parentEdges = await tdb.selectFieldsVia(
+      sourcesToPlaces,
+      { placeId: sourcesToPlaces.placeId },
+      eq(sourcesToPlaces.sourceId, requestedSourceId),
+    );
+    const knownPlaceIds: string[] = Array.from(new Set<string>(parentEdges.map((edge) => edge.placeId)));
+    const knownPlaces = knownPlaceIds.length > 0
+      ? await tdb.selectFields(places, {
+          id: places.id,
+          name: places.name,
+          city: places.city,
+          country: places.country,
+        }, inArray(places.id, knownPlaceIds))
+      : [];
+    const photoContext = [
+      details.caption ? `TikTok post caption: ${details.caption}` : '',
+      details.placeName ? `TikTok tagged place: ${details.placeName}` : '',
+      details.placeAddress ? `TikTok tagged place address: ${details.placeAddress}` : '',
+      details.placeCity ? `TikTok tagged place city: ${details.placeCity}` : '',
+      knownPlaces.length > 0
+        ? `Places already identified from this post: ${knownPlaces.map((place) => [place.name, place.city, place.country].filter(Boolean).join(', ')).join('; ')}`
+        : '',
+    ].filter(Boolean).join('\n').slice(0, 8_000);
     const ids = images.map(() => `src_${randomUUID()}`);
     const rows: Array<Omit<typeof sourcesCurrentSchema.$inferInsert, 'userId'>> = [];
     for (let index = 0; index < images.length; index += 1) {
@@ -333,6 +358,8 @@ export async function POST(
             postUrl,
             handle,
             index,
+            context: photoContext,
+            knownPlaceIds,
           },
         },
         createdAt,
@@ -347,7 +374,6 @@ export async function POST(
       });
     }
 
-    const tdb = forUser(user.id);
     await tdb.transaction(async (tx) => {
       const [currentParent] = await tx.select(sourcesCurrentSchema, eq(sourcesCurrentSchema.id, requestedSourceId)).limit(1);
       if (!currentParent?.meta?.link) throw new PhotoImportError('Inbox link was removed during photo import', 502);

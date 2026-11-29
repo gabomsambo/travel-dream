@@ -1831,6 +1831,7 @@ export function ReviewQueue({ entries, postcard, trips, initialPlaceId, uploadSe
         <ScreenshotEvidence
           url={shot?.url ?? current.screenshotUrl}
           name={shot?.name ?? current.screenshotName}
+          evidenceLabel={current.evidenceLabel}
           createdAt={shot?.createdAt ?? null}
           placeName={current.name}
           siblings={shot?.siblings ?? []}

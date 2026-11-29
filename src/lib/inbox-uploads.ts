@@ -474,8 +474,12 @@ export async function getInboxPlacesAddedAnotherWay(
     sourcesByPlace.set(link.placeId, list);
   }
   return uncovered
-    .map((row) => {
-      const source = rankingSource(sourcesByPlace.get(row.id) ?? []);
+    .flatMap((row) => {
+      const placeSources = sourcesByPlace.get(row.id) ?? [];
+      // Social links have their own saved-link card; repeating their places in
+      // the generic section made the same TikTok discoveries appear twice.
+      if (placeSources.some((source) => source.type === 'url')) return [];
+      const source = rankingSource(placeSources);
       return {
         id: row.id,
         name: row.name,

@@ -59,11 +59,20 @@ function answer(response: Response) {
   return { status: response.status, location: location ? new URL(location) : null };
 }
 
-/** A share-sheet launch: Chrome marks a navigation it started itself with `Sec-Fetch-Site: none`. */
-async function open(query: Record<string, string>, secFetchSite: string | null = 'none') {
+/** Open the GET route with realistic Fetch Metadata for the selected caller. */
+async function open(
+  query: Record<string, string>,
+  secFetchSite: string | null = 'none',
+  secFetchMode?: string,
+) {
   const url = `https://tabi.test/share-target?${new URLSearchParams(query).toString()}`;
   const headers: Record<string, string> = secFetchSite === null ? {} : { 'sec-fetch-site': secFetchSite };
+  if (secFetchMode) headers['sec-fetch-mode'] = secFetchMode;
   return answer(await route().GET(makeRequest(url, { headers })));
+}
+
+async function openInstalled(query: Record<string, string>, site = 'same-origin', mode = 'navigate') {
+  return open({ ...query, src: 'pwa' }, site, mode);
 }
 
 /** The confirm page's "Save to Inbox" button: a same-origin form POST. */
@@ -97,7 +106,7 @@ describe('GET /share-target', () => {
   });
 
   it('saves the link Android puts in `text` and lands on it in the Inbox', async () => {
-    const res = await open({ title: 'Cool cafe', text: `Cool cafe ${POST_URL}`, url: '' });
+    const res = await openInstalled({ title: 'Cool cafe', text: `Cool cafe ${POST_URL}`, url: '' });
 
     expect(res.status).toBe(303);
     expect(res.location?.pathname).toBe('/inbox');
@@ -109,13 +118,19 @@ describe('GET /share-target', () => {
   });
 
   it('reads `url` when the browser fills it', async () => {
-    const res = await open({ url: POST_URL });
+    const res = await openInstalled({ url: POST_URL });
     expect(res.location?.searchParams.get('shared')).toBe('saved');
   });
 
+  it('saves a marked installed-app document navigation directly', async () => {
+    const res = await open({ src: 'pwa', text: POST_URL }, 'same-origin', 'navigate');
+    expect(res.location?.searchParams.get('shared')).toBe('saved');
+    expect(await aliceLinkCount()).toBe(1);
+  });
+
   it('says "already saved" for a post that is already in the Inbox', async () => {
-    const first = await open({ url: POST_URL });
-    const second = await open({ text: POST_URL });
+    const first = await openInstalled({ url: POST_URL });
+    const second = await openInstalled({ text: POST_URL });
     expect(second.location?.searchParams.get('shared')).toBe('duplicate');
     expect(second.location?.searchParams.get('link')).toBe(first.location?.searchParams.get('link'));
   });
@@ -123,23 +138,23 @@ describe('GET /share-target', () => {
   it('sends a signed-out visitor through login and back with the share intact', async () => {
     (getCurrentUser as jest.Mock).mockResolvedValue(null);
     const before = await aliceLinkCount();
-    const res = await open({ text: `see ${POST_URL}` });
+    const res = await openInstalled({ text: `see ${POST_URL}` });
     expect(res.status).toBe(303);
     expect(res.location?.pathname).toBe('/login');
     expect(res.location?.searchParams.get('callbackUrl')).toBe(
-      `/share-target?${new URLSearchParams({ text: `see ${POST_URL}` }).toString()}`,
+      `/share-target?${new URLSearchParams({ text: `see ${POST_URL}`, src: 'pwa' }).toString()}`,
     );
     expect(await aliceLinkCount()).toBe(before);
   });
 
   it('does not save on the same-origin GET that a password login returns to', async () => {
     (getCurrentUser as jest.Mock).mockResolvedValueOnce(null);
-    const signedOut = await open({ text: `see ${POST_URL}` });
+    const signedOut = await openInstalled({ text: `see ${POST_URL}` });
     expect(signedOut.location?.pathname).toBe('/login');
 
     (getCurrentUser as jest.Mock).mockResolvedValue(ALICE);
     const before = await aliceLinkCount();
-    const res = await open({ text: `see ${POST_URL}` }, 'same-origin');
+    const res = await open({ src: 'pwa', text: `see ${POST_URL}` }, 'same-origin');
     expect(res.status).toBe(303);
     expect(res.location?.pathname).toBe('/share-target/confirm');
     expect(res.location?.searchParams.get('url')).toBe(POST_URL);
@@ -160,10 +175,28 @@ describe('GET /share-target', () => {
     expect(await aliceLinkCount()).toBe(before);
   });
 
+  it('requires the installed-app marker even on a browser-started navigation', async () => {
+    const res = await open({ url: POST_URL }, 'none');
+    expect(res.location?.pathname).toBe('/share-target/confirm');
+    expect(await aliceLinkCount()).toBe(0);
+  });
+
+  it.each([
+    ['missing marker', { text: POST_URL }, 'same-origin', 'navigate'],
+    ['cross-site navigation', { src: 'pwa', text: POST_URL }, 'cross-site', 'navigate'],
+    ['same-site navigation', { src: 'pwa', text: POST_URL }, 'same-site', 'navigate'],
+    ['non-navigation request', { src: 'pwa', text: POST_URL }, 'same-origin', 'cors'],
+  ])('keeps confirmation for a marked request that is not a safe installed-app navigation (%s)', async (_label, query, site, mode) => {
+    const before = await aliceLinkCount();
+    const res = await open(query, site, mode);
+    expect(res.location?.pathname).toBe('/share-target/confirm');
+    expect(await aliceLinkCount()).toBe(before);
+  });
+
   it('saves into the signed-in user\'s own Inbox only', async () => {
     (getCurrentUser as jest.Mock).mockResolvedValue(BOB);
     const aliceBefore = await aliceLinkCount();
-    const res = await open({ url: POST_URL });
+    const res = await openInstalled({ url: POST_URL });
     const sourceId = res.location?.searchParams.get('link') ?? '';
     expect(await readCell('SELECT user_id FROM sources WHERE id = ?', [sourceId])).toBe(BOB.id);
     expect(await aliceLinkCount()).toBe(aliceBefore);
@@ -174,7 +207,7 @@ describe('GET /share-target', () => {
     ['the link is not TikTok or Instagram', { url: 'https://example.com/page' }, 'unsupported'],
   ])('lands on the Inbox with a notice when %s', async (_label, query, notice) => {
     const before = await aliceLinkCount();
-    const res = await open(query);
+    const res = await openInstalled(query);
     expect(res.location?.pathname).toBe('/inbox');
     expect(res.location?.searchParams.get('shared')).toBe(notice);
     expect(await aliceLinkCount()).toBe(before);
@@ -183,7 +216,7 @@ describe('GET /share-target', () => {
   it('says to wait when the user is rate-limited', async () => {
     (checkRateLimit as jest.Mock).mockResolvedValue({ success: false, limit: 30, remaining: 0, reset: 0 });
     const before = await aliceLinkCount();
-    const res = await open({ url: POST_URL });
+    const res = await openInstalled({ url: POST_URL });
     expect(res.location?.searchParams.get('shared')).toBe('busy');
     expect(checkRateLimit).toHaveBeenCalledWith(`user:${ALICE.id}`, 'share-link');
     expect(await aliceLinkCount()).toBe(before);

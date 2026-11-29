@@ -20,9 +20,10 @@ it('feeds captions and structured TikTok place tags to the existing text extract
     'Tagged place category: Bakery',
     'Tagged place city: Lisbon',
     'Tagged place source id: poi-42',
-    'Hashtags: #lisbon',
-    'Pasted caption:\nTry the custard tarts here #lisbon',
+    'Pasted caption:\nTry the custard tarts here',
   ]) expect(context).toContain(line);
+  expect(context).not.toContain('Hashtags:');
+  expect(context).not.toContain('#lisbon');
 });
 
 it('keeps the page caption and the pasted caption apart', () => {
@@ -33,8 +34,16 @@ it('keeps the page caption and the pasted caption apart', () => {
     caption: 'The custard tarts at Manteigaria in Lisbon #lisbon',
   });
 
-  expect(context).toContain('Post caption:\nThe custard tarts at Manteigaria in Lisbon #lisbon');
+  expect(context).toContain('Post caption:\nThe custard tarts at Manteigaria in Lisbon');
   expect(context).toContain('Pasted caption:\nbest tarts');
+});
+
+it('removes hashtag-only country mentions before place extraction', () => {
+  const parsed = parseSocialLink('https://www.tiktok.com/@creator/video/7694185850497666335');
+  if (!parsed.supported) throw new Error('Invalid fixture link');
+  const context = extractionContext(parsed.link, undefined, { caption: 'Cancun hotel deal #mexico' });
+  expect(context).toContain('Post caption:\nCancun hotel deal');
+  expect(context).not.toContain('mexico');
 });
 
 it('does not repeat a caption that is both the page caption and the pasted one', () => {

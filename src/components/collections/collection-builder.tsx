@@ -277,7 +277,7 @@ export function CollectionBuilder({ initialCollection }: CollectionBuilderProps)
   };
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="min-h-full flex flex-col">
       {/* Header */}
       <div className="border-b p-4">
         <div className="flex items-center justify-between">
@@ -354,7 +354,7 @@ export function CollectionBuilder({ initialCollection }: CollectionBuilderProps)
       </div>
 
       {/* Main Content: Two-column layout */}
-      <div className="flex-1 overflow-hidden">
+      <div className="flex-1">
         <div className="h-full grid grid-cols-1 lg:grid-cols-2 gap-6 container py-6">
           {/* LEFT: Itinerary List */}
           <div className="overflow-y-auto space-y-4">

@@ -82,7 +82,8 @@ export function CollectionPlaceItem({
             {...attributes}
             {...(isPinned ? {} : listeners)}
             className={cn(
-              'cursor-grab active:cursor-grabbing shrink-0 text-muted-foreground hover:text-foreground transition-colors',
+              'relative cursor-grab active:cursor-grabbing shrink-0 text-muted-foreground hover:text-foreground transition-colors',
+              "after:absolute after:-inset-3 after:content-['']",
               !isPinned && 'touch-none',
               isPinned && 'cursor-not-allowed opacity-50'
             )}

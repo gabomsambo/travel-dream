@@ -24,13 +24,14 @@ jest.mock('@/lib/auth-timing', () => ({
 }));
 
 import bcrypt from 'bcryptjs';
+import type { Account } from 'next-auth';
 import { eq } from 'drizzle-orm';
 import { checkBotId } from 'botid/server';
 import { db } from '@/db';
-import { users, verificationTokens } from '@/db/schema';
+import { accounts, users, verificationTokens } from '@/db/schema';
 import { waitForResponseFloor } from '@/lib/auth-timing';
 import { authorizeCredentials } from '@/lib/credentials-auth';
-import { releasePendingRegistration } from '@/lib/email-verification';
+import { reclaimLegacyCredentialsAccount, releasePendingRegistration } from '@/lib/email-verification';
 import { POST as register } from '@/app/api/auth/register/route';
 import { POST as resend } from '@/app/api/auth/resend-verification/route';
 import { POST as verify } from '@/app/api/auth/verify-email/route';
@@ -65,6 +66,19 @@ async function latestToken(email: string): Promise<string> {
 async function account(email: string) {
   const [row] = await db.select().from(users).where(eq(users.email, email)).limit(1);
   return row;
+}
+
+function googleAccount(providerAccountId: string): Account {
+  return {
+    provider: 'google',
+    providerAccountId,
+    type: 'oidc',
+    access_token: 'google-access-token',
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    token_type: 'bearer',
+    scope: 'openid email profile',
+    id_token: 'google-id-token',
+  };
 }
 
 let info: jest.SpyInstance;
@@ -210,6 +224,61 @@ describe('public credential email verification', () => {
     expect((await confirm('old@example.com', await latestToken('old@example.com'), 'legacy password')).status).toBe(200);
     expect(await account('old@example.com')).toMatchObject({ hashedPassword: legacyHash });
     await expect(authorizeCredentials('old@example.com', 'legacy password')).resolves.toBeTruthy();
+  });
+
+  it('reclaims a legacy credentials account for the address owner signing in with verified Google', async () => {
+    const legacyHash = await bcrypt.hash('legacy password', 10);
+    await db.insert(users).values({ email: 'takeover@example.com', name: 'Legacy', hashedPassword: legacyHash });
+    // The operator kept legacy accounts logging in until a reclaim happens.
+    await expect(authorizeCredentials('takeover@example.com', 'legacy password')).resolves.toBeTruthy();
+
+    expect(await reclaimLegacyCredentialsAccount('Takeover@Example.com', googleAccount('google-owner-1'))).toBe(true);
+
+    const reclaimed = await account('takeover@example.com');
+    expect(reclaimed.emailVerified).toBeInstanceOf(Date);
+    expect(reclaimed.hashedPassword).toBeNull();
+    const linked = await db.select().from(accounts).where(eq(accounts.userId, reclaimed.id));
+    expect(linked).toHaveLength(1);
+    expect(linked[0]).toMatchObject({
+      userId: reclaimed.id,
+      provider: 'google',
+      providerAccountId: 'google-owner-1',
+    });
+
+    // The password whoever registered the row first set no longer works.
+    await expect(authorizeCredentials('takeover@example.com', 'legacy password')).rejects.toThrow('Invalid email or password');
+  });
+
+  it('does not link a verified credentials account to Google', async () => {
+    const verifiedHash = await bcrypt.hash('verified password', 10);
+    await db.insert(users).values({ email: 'verified@example.com', hashedPassword: verifiedHash, emailVerified: new Date() });
+
+    expect(await reclaimLegacyCredentialsAccount('verified@example.com', googleAccount('google-verified'))).toBe(false);
+
+    const row = await account('verified@example.com');
+    expect(row.hashedPassword).toBe(verifiedHash);
+    expect(await db.select().from(accounts).where(eq(accounts.userId, row.id))).toHaveLength(0);
+    await expect(authorizeCredentials('verified@example.com', 'verified password')).resolves.toBeTruthy();
+  });
+
+  it('does not link a legacy account that already has another OAuth account', async () => {
+    const legacyHash = await bcrypt.hash('legacy password', 10);
+    const [legacy] = await db.insert(users)
+      .values({ email: 'linked@example.com', hashedPassword: legacyHash })
+      .returning();
+    await db.insert(accounts).values({
+      userId: legacy.id,
+      type: 'oidc',
+      provider: 'github',
+      providerAccountId: 'github-1',
+    });
+
+    expect(await reclaimLegacyCredentialsAccount('linked@example.com', googleAccount('google-2'))).toBe(false);
+
+    expect((await account('linked@example.com')).hashedPassword).toBe(legacyHash);
+    const linked = await db.select().from(accounts).where(eq(accounts.userId, legacy.id));
+    expect(linked).toHaveLength(1);
+    expect(linked[0].provider).toBe('github');
   });
 
   it('resends without revealing whether an account exists, and invalidates the previous link', async () => {

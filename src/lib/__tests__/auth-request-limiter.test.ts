@@ -62,6 +62,15 @@ describe('auth request rate limiting', () => {
     expect(checkRateLimit).toHaveBeenNthCalledWith(2, 'email:alice@example.com', 'auth-login-email');
   });
 
+  it('reads the last duplicate form email, the value @auth/core hands to authorize', async () => {
+    const request = post('/api/auth/callback/credentials', 'application/x-www-form-urlencoded',
+      'email=decoy%40example.com&email=target%40example.com&password=secret');
+
+    expect(await getSubmittedAuthEmail(request, 'login')).toBe('target@example.com');
+    expect(await checkAuthRequestLimit(request, 'login')).toBeNull();
+    expect(checkRateLimit).toHaveBeenNthCalledWith(2, 'email:target@example.com', 'auth-login-email');
+  });
+
   it('blocks when the email bucket is exhausted after the IP bucket passes', async () => {
     (checkRateLimit as jest.Mock).mockResolvedValueOnce(passing).mockResolvedValueOnce(blocked);
     const request = post('/api/auth/register', 'application/json', JSON.stringify({ email: 'person@example.com' }));

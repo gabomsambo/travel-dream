@@ -12,6 +12,16 @@ describe('middleware path classification', () => {
     expect(isStaticAssetPath('/library/some.place')).toBe(false);
   });
 
+  it('lets signed-out metadata files through without exempting API paths', () => {
+    expect(isStaticAssetPath('/manifest.webmanifest')).toBe(true);
+    expect(isStaticAssetPath('/robots.txt')).toBe(true);
+    expect(isStaticAssetPath('/sitemap.xml')).toBe(true);
+    expect(isStaticAssetPath('/api/manifest.webmanifest')).toBe(false);
+    expect(isStaticAssetPath('/api/robots.txt')).toBe(false);
+    expect(isStaticAssetPath('/api/sitemap.xml')).toBe(false);
+    expect(isStaticAssetPath('/manifest.webmanifestx')).toBe(false);
+  });
+
   it('lets the BotID challenge proxy through for signed-out visitors', () => {
     expect(isBotIdProxyPath('/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3/a-4-a/c.js')).toBe(true);
     expect(isBotIdProxyPath('/149e9513-01fa-4fb0-aad4-566afd725d1b/2d206a39-8ed7-437e-a3be-862e0f06eea3/verify')).toBe(true);

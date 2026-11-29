@@ -1,7 +1,8 @@
 import bcrypt from 'bcryptjs';
 import { and, eq, gt, isNotNull, isNull, sql, TransactionRollbackError } from 'drizzle-orm';
+import type { Account } from 'next-auth';
 import { db } from '@/db';
-import { users, verificationTokens } from '@/db/schema';
+import { accounts, users, verificationTokens } from '@/db/schema';
 import {
   buildVerificationUrl,
   createVerificationToken,
@@ -151,6 +152,52 @@ export async function verifyCredentialsEmail(
     throw error;
   }
   return 'verified';
+}
+
+/**
+ * Hand a legacy credentials account (verified email NULL with an unprefixed
+ * hash, created before verification existed) to the real owner of the address
+ * when a verified Google sign-in arrives for it. In one transaction the Google
+ * account is linked, the email marked verified, and the password cleared, so a
+ * password set by whoever registered the row first stops working. Verified
+ * rows and rows that already have any linked account are left to Auth.js.
+ */
+export async function reclaimLegacyCredentialsAccount(
+  emailInput: string,
+  account: Account,
+): Promise<boolean> {
+  if (account.type !== 'oauth' && account.type !== 'oidc') return false;
+  const type = account.type;
+  const email = normalizeEmail(emailInput);
+  return db.transaction(async (tx) => {
+    const [user] = await tx.select().from(users).where(byEmail(email)).limit(1);
+    if (!user || user.emailVerified || !user.hashedPassword || isPendingAccount(user)) return false;
+
+    const [linked] = await tx.select({ userId: accounts.userId })
+      .from(accounts)
+      .where(eq(accounts.userId, user.id))
+      .limit(1);
+    if (linked) return false;
+
+    const now = new Date();
+    await tx.insert(accounts).values({
+      userId: user.id,
+      type,
+      provider: account.provider,
+      providerAccountId: account.providerAccountId,
+      refresh_token: account.refresh_token ?? null,
+      access_token: account.access_token ?? null,
+      expires_at: account.expires_at ?? null,
+      token_type: account.token_type ?? null,
+      scope: account.scope ?? null,
+      id_token: account.id_token ?? null,
+      session_state: typeof account.session_state === 'string' ? account.session_state : null,
+    });
+    await tx.update(users)
+      .set({ emailVerified: now, hashedPassword: null, updatedAt: now.toISOString() })
+      .where(and(eq(users.id, user.id), isNull(users.emailVerified), isNotNull(users.hashedPassword)));
+    return true;
+  });
 }
 
 /**

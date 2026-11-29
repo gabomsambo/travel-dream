@@ -8,7 +8,7 @@ import type { Adapter } from 'next-auth/adapters';
 import { authConfig } from './auth.config';
 import { normalizeEmail } from './auth-email';
 import { authorizeCredentials } from './credentials-auth';
-import { releasePendingRegistration } from './email-verification';
+import { reclaimLegacyCredentialsAccount, releasePendingRegistration } from './email-verification';
 
 /**
  * Full server-side NextAuth config: the edge-safe base from auth.config.ts plus
@@ -54,9 +54,13 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         // A pending email sign-up for this address would otherwise block Google
         // with OAuthAccountNotLinked (accounts are not linked by email). Google
         // has proven the address, and a pending row never logged in, so drop it
-        // and let Google create the account.
+        // and let Google create the account. A legacy credentials row instead
+        // keeps the account and hands it to the address's real owner.
         if (profile?.email_verified === true) {
-          await releasePendingRegistration(user.email);
+          const released = await releasePendingRegistration(user.email);
+          if (!released) {
+            await reclaimLegacyCredentialsAccount(user.email, account);
+          }
         }
 
         // Backfill a Google avatar onto an existing account.

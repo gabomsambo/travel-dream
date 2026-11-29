@@ -50,7 +50,9 @@ export async function getSubmittedAuthEmail(request: Request, action: AuthAction
       const body: unknown = await request.clone().json();
       email = body && typeof body === 'object' && 'email' in body ? body.email : null;
     } else if (action === 'login' && isFormContentType(contentType)) {
-      email = new URLSearchParams(await request.clone().text()).get('email');
+      // @auth/core hands `authorize` Object.fromEntries(params), so the last
+      // duplicate `email` wins. Read the same value or the bucket can be dodged.
+      email = Object.fromEntries(new URLSearchParams(await request.clone().text())).email;
     }
     return typeof email === 'string' && email.trim() ? email : null;
   } catch {

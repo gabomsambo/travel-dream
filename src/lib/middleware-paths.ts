@@ -1,4 +1,4 @@
-const STATIC_FILE_EXTENSION = /\.(?:png|jpe?g|gif|svg|webp)$/i;
+const STATIC_FILE_EXTENSION = /\.(?:png|jpe?g|gif|svg|webp|webmanifest|txt|xml)$/i;
 
 export function isStaticAssetPath(pathname: string): boolean {
   if (pathname === '/api' || pathname.startsWith('/api/')) return false;

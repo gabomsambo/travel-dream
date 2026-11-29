@@ -54,6 +54,10 @@ export const httpUrlSchema = z
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'URL must use http or https' });
       return z.NEVER;
     }
+    if (normalized.length > MAX_URL_LENGTH) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `URL must be at most ${MAX_URL_LENGTH} characters` });
+      return z.NEVER;
+    }
     return normalized;
   });
 
@@ -73,7 +77,15 @@ export const websiteUrlSchema = z.preprocess(
     .max(MAX_WEBSITE_LENGTH)
     .nullable()
     .optional()
-    .transform((value) => (typeof value === 'string' ? normalizeHttpUrl(value) : value)),
+    .transform((value, ctx) => {
+      if (typeof value !== 'string') return value;
+      const normalized = normalizeHttpUrl(value);
+      if (normalized !== null && normalized.length > MAX_WEBSITE_LENGTH) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Website must be at most ${MAX_WEBSITE_LENGTH} characters` });
+        return z.NEVER;
+      }
+      return normalized;
+    }),
 );
 
 /**
@@ -86,7 +98,13 @@ export const importWebsiteUrlSchema = z
   .max(MAX_WEBSITE_LENGTH)
   .transform((value, ctx) => {
     const normalized = normalizeHttpUrl(value);
-    if (normalized !== null) return normalized;
+    if (normalized !== null) {
+      if (normalized.length > MAX_WEBSITE_LENGTH) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `Website must be at most ${MAX_WEBSITE_LENGTH} characters` });
+        return z.NEVER;
+      }
+      return normalized;
+    }
     if (hasNonHttpScheme(value)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'URL must use http or https' });
       return z.NEVER;

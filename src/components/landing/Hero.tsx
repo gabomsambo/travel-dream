@@ -43,7 +43,7 @@ export default function Hero() {
                     initial={{ opacity: 0, y: 30 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.8, delay: 0.1 }}
-                    className="font-heading text-6xl md:text-8xl font-extrabold leading-[1] tracking-tight text-landing-primary mb-8 mt-16"
+                    className="font-heading text-[2.75rem] md:text-8xl font-extrabold leading-[1] tracking-tight text-landing-primary mb-8 mt-16"
                 >
                     All the places <br />
                     you <span className="text-transparent bg-clip-text bg-gradient-to-r from-landing-accent to-landing-teal">want to go.</span>

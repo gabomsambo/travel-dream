@@ -41,7 +41,7 @@ export default async function AppLayout({
         <UploadSheetProvider>
           <div
             data-theme={uiTheme === 'tropical' ? 'tropical' : undefined}
-            className="flex h-screen overflow-hidden bg-background text-foreground"
+            className="flex h-dvh overflow-hidden bg-background text-foreground"
           >
             <div className="hidden md:block">
               <Sidebar />

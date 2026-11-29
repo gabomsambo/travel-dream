@@ -149,6 +149,31 @@ describe('Instagram preview provider', () => {
     });
   });
 
+  it('does not read an author handle from a caption body dash phrase', async () => {
+    const fetcher = jest.fn(async () => response(html('post-caption-dash.html')));
+    const { provider } = setup(fetcher);
+    await expect(provider.getDetails(link(), { userId: 'alice' })).resolves.toEqual({
+      details: {
+        caption: 'Sunset at the pier - Praia on the coast. #portugal',
+        title: 'Jane Doe on Instagram: "Sunset at the pier."',
+        author: 'Jane Doe',
+      },
+    });
+  });
+
+  it('reads the author handle from the likes/comments meta prefix', async () => {
+    const fetcher = jest.fn(async () => response(html('post-meta-prefix.html')));
+    const { provider } = setup(fetcher);
+    await expect(provider.getDetails(link(), { userId: 'alice' })).resolves.toEqual({
+      details: {
+        caption: '1,204 likes, 22 comments - janedoe on May 4, 2026: "Sunset at the pier. #portugal"',
+        title: 'Jane Doe on Instagram: "Sunset at the pier."',
+        author: 'Jane Doe',
+        authorHandle: 'janedoe',
+      },
+    });
+  });
+
   it('uses the shortcode cache across users', async () => {
     const fetcher = jest.fn(async () => response(html('post.html')));
     const { provider, cache } = setup(fetcher);

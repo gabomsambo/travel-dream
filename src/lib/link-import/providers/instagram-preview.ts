@@ -30,6 +30,8 @@ const CHALLENGE_PATH = /^\/challenge/i;
 const LOGIN_TITLE_MARKER = /^(?:log\s*in|login|sign\s*up)\s*[•·|–—-]\s*instagram$/i;
 const GENERIC_ACCOUNT_TITLE = /^instagram\s*\(@instagram\)\s*[•·|–—-]\s*instagram\s+photos\s+and\s+videos$/i;
 const LOGIN_WORD = /^(?:log\s*in|login|sign\s*up)$/i;
+const HANDLE_IN_TITLE = /\(@([a-z\d._]{1,64})\)|(?:-|–|—)\s*([a-z\d._]{1,64})\s+on\s/i;
+const HANDLE_IN_DESCRIPTION = /\(@([a-z\d._]{1,64})\)|^\s*\d[\d,.]*\s*[KMB]?\s+likes?,\s*\d[\d,.]*\s*[KMB]?\s+comments?\s*[-–—]\s*([a-z\d._]{1,64})\s+on\s/i;
 const CONTENT_HOSTS = new Set(['www.instagram.com', 'instagram.com']);
 const USER_AGENT = 'TravelDreamLinkPreview/1.0 (+https://tabidreams.com)';
 const REQUEST_HEADERS = {
@@ -350,10 +352,15 @@ function isGenericInstagramName(value: string): boolean {
 }
 
 function authorHandleFrom(metadata: InstagramPreviewMetadata): string | undefined {
-  const candidates = [metadata.twitterTitle, metadata.ogTitle, metadata.ogDescription, metadata.twitterDescription];
-  for (const candidate of candidates) {
+  const candidates: Array<[string | undefined, RegExp]> = [
+    [metadata.twitterTitle, HANDLE_IN_TITLE],
+    [metadata.ogTitle, HANDLE_IN_TITLE],
+    [metadata.ogDescription, HANDLE_IN_DESCRIPTION],
+    [metadata.twitterDescription, HANDLE_IN_DESCRIPTION],
+  ];
+  for (const [candidate, pattern] of candidates) {
     if (!candidate) continue;
-    const match = /\(@([a-z\d._]{1,64})\)|(?:-|–|—)\s*([a-z\d._]{1,64})\s+on\s/i.exec(candidate);
+    const match = pattern.exec(candidate);
     const handle = match?.[1] ?? match?.[2];
     if (handle && handle.toLowerCase() !== 'instagram') return handle.toLowerCase();
   }

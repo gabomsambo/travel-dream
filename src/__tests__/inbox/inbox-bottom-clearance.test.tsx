@@ -6,6 +6,8 @@ import type { InboxLinkItem } from '@/lib/inbox-link-items';
 
 const DOCK_HEIGHT = 96;
 const VIEWPORT_HEIGHT = 844;
+const CONTENT_BOTTOM = 1800;
+const FORM_BOTTOM_PADDING = 12;
 
 class MeasuringResizeObserver {
   constructor(private readonly callback: ResizeObserverCallback) {}
@@ -53,6 +55,54 @@ function renderInbox() {
   return render(<InboxScreen model={model} linkItems={[failedInstagram]} />);
 }
 
+function lengthInPixels(raw: string): number {
+  const value = raw.trim();
+  const calc = /^calc\(\s*([\d.]+)px\s*\+\s*env\([^)]*\)\s*\)$/.exec(value);
+  if (calc) return Number(calc[1]);
+  const plain = /^([\d.]+)px$/.exec(value);
+  if (plain) return Number(plain[1]);
+  throw new Error(`Unsupported CSS length: ${raw}`);
+}
+
+function resolveLength(element: Element, value: string): number {
+  const variable = /^var\((--[\w-]+)\)$/.exec(value.trim());
+  if (!variable) return lengthInPixels(value);
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    const raw = (node as HTMLElement).style?.getPropertyValue(variable[1]).trim();
+    if (raw) return lengthInPixels(raw);
+  }
+  throw new Error(`Unresolved custom property: ${variable[1]}`);
+}
+
+function utilityLength(element: Element, prefix: string): number {
+  for (const token of element.classList) {
+    if (token.startsWith(`${prefix}[`) && token.endsWith(']')) {
+      return resolveLength(element, token.slice(prefix.length + 1, -1));
+    }
+  }
+  return 0;
+}
+
+// scrollIntoView({ block: 'end' }) aligns the element's bottom to the viewport
+// bottom minus its scroll-margin-bottom, clamped by how far the document can
+// scroll. Document height includes the shell's bottom padding, which is what
+// lets the retry form clear the fixed dock instead of stopping under it.
+function viewportBottomAfterScrollIntoView({
+  elementBottom,
+  paddingBottom,
+  scrollMarginBottom,
+}: {
+  elementBottom: number;
+  paddingBottom: number;
+  scrollMarginBottom: number;
+}): number {
+  const documentHeight = CONTENT_BOTTOM + paddingBottom;
+  const maxScrollTop = Math.max(0, documentHeight - VIEWPORT_HEIGHT);
+  const requestedScrollTop = elementBottom + scrollMarginBottom - VIEWPORT_HEIGHT;
+  const scrollTop = Math.min(Math.max(0, requestedScrollTop), maxScrollTop);
+  return elementBottom - scrollTop;
+}
+
 describe('inbox bottom clearance', () => {
   const originalResizeObserver = global.ResizeObserver;
 
@@ -66,29 +116,51 @@ describe('inbox bottom clearance', () => {
     global.ResizeObserver = originalResizeObserver;
   });
 
-  it('reserves the dock height plus the bottom safe-area inset below the inbox content', () => {
+  it('reserves the measured dock height plus the bottom safe-area inset below the inbox content', () => {
     const { container } = renderInbox();
     const shell = container.firstElementChild as HTMLElement;
 
-    expect(shell.className).toContain('pb-[var(--inbox-dock-clearance)]');
+    expect(utilityLength(shell, 'pb-')).toBe(DOCK_HEIGHT);
     expect(shell.style.getPropertyValue('--inbox-dock-clearance')).toBe(
       `calc(${DOCK_HEIGHT}px + env(safe-area-inset-bottom))`,
     );
   });
 
-  it('keeps the Try again button above the fixed dock after scrollIntoView', () => {
-    renderInbox();
+  it('keeps the retry form and its Try again button above the fixed dock after scrollIntoView', () => {
+    const { container } = renderInbox();
+    const shell = container.firstElementChild as HTMLElement;
+    const dock = shell.lastElementChild as HTMLElement;
     const form = screen.getByLabelText('Add caption to retry').closest('form') as HTMLElement;
     const button = screen.getByRole('button', { name: 'Try again' });
 
-    // scrollIntoView({ block: 'end' }) lands the target's bottom at the
-    // viewport bottom minus its scroll-margin-bottom. The dock is pinned to
-    // the same viewport, so the button must land at or above the dock's top.
-    const buttonBottomAfterScroll = VIEWPORT_HEIGHT - DOCK_HEIGHT;
-    const dockTop = VIEWPORT_HEIGHT - DOCK_HEIGHT;
+    const dockTop = VIEWPORT_HEIGHT - dock.offsetHeight;
+    const paddingBottom = utilityLength(shell, 'pb-');
+    const formScrollMargin = utilityLength(form, 'scroll-mb-');
+    const buttonScrollMargin = utilityLength(button, 'scroll-mb-');
 
-    expect(form.className).toContain('scroll-mb-[var(--inbox-dock-clearance)]');
-    expect(button.className).toContain('scroll-mb-[var(--inbox-dock-clearance)]');
-    expect(buttonBottomAfterScroll).toBeLessThanOrEqual(dockTop);
+    expect(paddingBottom).toBe(dock.offsetHeight);
+    expect(formScrollMargin).toBe(dock.offsetHeight);
+    expect(buttonScrollMargin).toBe(dock.offsetHeight);
+
+    const formBottom = viewportBottomAfterScrollIntoView({
+      elementBottom: CONTENT_BOTTOM,
+      paddingBottom,
+      scrollMarginBottom: formScrollMargin,
+    });
+    expect(formBottom).toBeLessThanOrEqual(dockTop);
+
+    const buttonBottom = viewportBottomAfterScrollIntoView({
+      elementBottom: CONTENT_BOTTOM - FORM_BOTTOM_PADDING,
+      paddingBottom,
+      scrollMarginBottom: buttonScrollMargin,
+    });
+    expect(buttonBottom).toBeLessThanOrEqual(dockTop);
+
+    const beforeFix = viewportBottomAfterScrollIntoView({
+      elementBottom: CONTENT_BOTTOM - FORM_BOTTOM_PADDING,
+      paddingBottom: 0,
+      scrollMarginBottom: 0,
+    });
+    expect(beforeFix).toBeGreaterThan(dockTop);
   });
 });

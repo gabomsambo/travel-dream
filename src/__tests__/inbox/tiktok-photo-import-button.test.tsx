@@ -39,3 +39,18 @@ it('polls an import that was already running when the card mounted', () => {
   expect(screen.getByText('3 photos imported and queued to read.')).toBeInTheDocument();
   expect(screen.getByRole('status')).toHaveTextContent('Reading photo 2 of 3');
 });
+
+it('drops the queued line once every imported photo has been read', () => {
+  render(
+    <TikTokPhotoImportButton
+      sourceId="src_link"
+      status="imported"
+      count={2}
+      readTotal={2}
+      readCompleted={2}
+    />,
+  );
+
+  expect(screen.queryByText('2 photos imported and queued to read.')).not.toBeInTheDocument();
+  expect(screen.getByText('Photos read. They are attached to the places found in this TikTok post.')).toBeInTheDocument();
+});

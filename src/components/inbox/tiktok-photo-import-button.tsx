@@ -80,7 +80,9 @@ export function TikTokPhotoImportButton({
     const progress = reading ? Math.min(settled + 1, total) : total
     return (
       <div className="mt-3 space-y-1 text-sm text-muted-foreground">
-        <p>{`${importedCount} ${importedCount === 1 ? 'photo' : 'photos'} imported and queued to read.`}</p>
+        {reading && (
+          <p>{`${importedCount} ${importedCount === 1 ? 'photo' : 'photos'} imported and queued to read.`}</p>
+        )}
         {reading
           ? <p role="status">Reading photo {progress} of {total}…</p>
           : readFailed > 0

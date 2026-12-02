@@ -16,6 +16,19 @@ Phone CSS viewports **360×800** and **390×844** under [`td-mobile-polish/`](td
 
 **Unit-tested, not screenshoted:** WebP register acceptance and sheet hint + WebP upload (`src/__tests__/mass-upload/`); itinerary wrap, header search icon, export row tap, and map chip height (`itinerary-place-name-wrap`, `header-mobile-search`, `scope-selector-mobile`, `map-filter-chips-touch`).
 
+## Inbox dock clearance — phone width
+
+Phone CSS viewport **390×844** under [`td-inbox-dock/`](td-inbox-dock/). Covers the fixed “Review N places” bar on the Inbox at 390px: the caption-retry `Try again` control stays above it, and a finished TikTok photo import drops the stale “N photos imported and queued to read.” line.
+
+| File | What it shows |
+|------|---------------|
+| `inbox-dock-before-390.png` | Before: the Review bar covers the caption-retry form, so `Try again` is unreachable |
+| `inbox-dock-after-390.png` | After: the measured dock clearance keeps `Try again` above the bar |
+| `inbox-copy-before-390.png` | Before: a finished TikTok import shows both “2 photos imported and queued to read.” and “Photos read.” |
+| `inbox-copy-after-390.png` | After: only the “Photos read.” line remains once reading finishes |
+
+**Unit-tested:** retry-button clearance and the import copy (`src/__tests__/inbox/inbox-bottom-clearance.test.tsx`, `src/__tests__/inbox/tiktok-photo-import-button.test.tsx`).
+
 ## Activity bell — ship 2
 
 Header bell beside the profile avatar. Terminal mass-upload jobs persist in `localStorage` until dismissed. Regenerate: `node scripts/capture-activity-bell-screenshots.mjs`.

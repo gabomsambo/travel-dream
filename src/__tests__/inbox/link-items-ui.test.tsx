@@ -386,7 +386,7 @@ it('returns to the import button once a removal clears the saved link import', (
     photoReadCompleted: 2,
   };
   const { rerender } = render(<InboxScreen model={model} linkItems={[imported]} />);
-  expect(screen.getByText('2 photos imported and queued to read.')).toBeInTheDocument();
+  expect(screen.getByText('Photos read. They are attached to the places found in this TikTok post.')).toBeInTheDocument();
 
   rerender(
     <InboxScreen

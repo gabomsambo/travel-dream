@@ -1,4 +1,7 @@
+'use client'
+
 import Link from 'next/link'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
@@ -50,10 +53,38 @@ function pluralScreenshots(count: number): string {
   return `${count} screenshot${count === 1 ? '' : 's'}`
 }
 
-function Dock({ dock, sub }: { dock: InboxLink | null; sub?: InboxLink }) {
-  if (!dock && !sub) return null
+function Dock({
+  dock,
+  sub,
+  onHeightChange,
+}: {
+  dock: InboxLink | null
+  sub?: InboxLink
+  onHeightChange: (height: number) => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const present = Boolean(dock || sub)
+
+  useEffect(() => {
+    const element = ref.current
+    if (!element) {
+      onHeightChange(0)
+      return
+    }
+    const report = () => onHeightChange(element.offsetHeight)
+    report()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(report)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [present, onHeightChange])
+
+  if (!present) return null
   return (
-    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
+    <div
+      ref={ref}
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden"
+    >
       {sub && (
         <Link href={sub.href} className="mb-2 block text-center text-sm font-medium text-primary">
           {sub.label}
@@ -342,7 +373,7 @@ function LinkItemsSection({ items, highlightId }: { items: InboxLinkItem[]; high
               id={inboxLinkAnchorId(item.id)}
               aria-current={item.id === highlightId ? 'true' : undefined}
               className={cn(
-                'scroll-mt-20 rounded-2xl border border-border bg-card p-4 md:p-5',
+                'scroll-mt-20 scroll-mb-[var(--inbox-dock-clearance)] rounded-2xl border border-border bg-card p-4 md:p-5',
                 item.id === highlightId && 'border-primary ring-2 ring-primary/30',
               )}
             >
@@ -540,12 +571,22 @@ export function InboxScreen({
 }) {
   const dock = model.dock
   const sub = model.view === 'home' && model.hero.kind === 'review' ? model.hero.sub : undefined
+  const [dockHeight, setDockHeight] = useState<number | null>(null)
+  const handleDockHeight = useCallback((height: number) => {
+    setDockHeight((previous) => (previous === height ? previous : height))
+  }, [])
+  // Clearance equal to the fixed dock's own height plus the bottom safe-area
+  // inset, so the last row and any inline form never sit under the bar.
+  const dockClearance = dockHeight !== null && dockHeight > 0 ? `calc(${dockHeight}px + env(safe-area-inset-bottom))` : '6rem'
   return (
-    <div className="mx-auto max-w-[1080px] pb-24 md:pb-8">
+    <div
+      className="mx-auto max-w-[1080px] pb-[var(--inbox-dock-clearance)] md:pb-8"
+      style={{ '--inbox-dock-clearance': dockClearance } as CSSProperties}
+    >
       <InboxLiveRefresh active={model.live || linkItems.some((item) => isLinkPlaceSetPending(item.processingStatus))} />
       <ReviewEnterKey href={model.enterHref} />
       {model.view === 'detail' ? <DetailView model={model} /> : <HomeView model={model} linkItems={linkItems} highlightLinkId={highlightLinkId} shareNotice={shareNotice} />}
-      <Dock dock={dock} sub={sub} />
+      <Dock dock={dock} sub={sub} onHeightChange={handleDockHeight} />
     </div>
   )
 }

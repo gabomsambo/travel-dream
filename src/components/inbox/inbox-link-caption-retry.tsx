@@ -46,7 +46,7 @@ export function InboxLinkCaptionRetry({ url }: { url: string }) {
   }
 
   return (
-    <form onSubmit={submit} className="mt-3 space-y-2 rounded-xl border border-border bg-background p-3">
+    <form onSubmit={submit} className="mt-3 scroll-mb-[var(--inbox-dock-clearance)] space-y-2 rounded-xl border border-border bg-background p-3">
       <label htmlFor={fieldId} className="block text-sm font-semibold">
         Add caption to retry
       </label>
@@ -58,9 +58,9 @@ export function InboxLinkCaptionRetry({ url }: { url: string }) {
         rows={3}
         required
         placeholder="Paste or type the post caption"
-        className="min-h-20 w-full resize-y rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        className="scroll-mb-[var(--inbox-dock-clearance)] min-h-20 w-full resize-y rounded-lg border border-input bg-card px-3 py-2 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
       />
-      <Button type="submit" size="sm" disabled={pending || !caption.trim()}>
+      <Button type="submit" size="sm" disabled={pending || !caption.trim()} className="scroll-mb-[var(--inbox-dock-clearance)]">
         {pending ? 'Saving caption…' : 'Try again'}
       </Button>
       {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}

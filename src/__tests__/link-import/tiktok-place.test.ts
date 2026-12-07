@@ -39,6 +39,68 @@ it('does not add a duplicate when extraction already found the tagged place', ()
   expect(withTikTokTaggedPlace(extraction, { placeName: 'Hyatt Vivid Grand Island resort hotel' })?.places).toHaveLength(1)
 })
 
+it('keeps the located row when the tag-style extraction row comes first', () => {
+  const extraction = {
+    ...emptyExtraction,
+    places: [
+      {
+        name: 'Hyatt Vivid Grand Island resort hotel', kind: 'hotel' as const, city: null, country: null,
+        admin: null, description: null, tags: null, vibes: null, confidence: 0.8, price_level: null,
+        best_time: null, activities: null, cuisine: null, amenities: null, practicalInfo: null, recommendedBy: null,
+      },
+      {
+        name: 'Hyatt Vivid Grand Island', kind: 'hotel' as const, city: 'Cancún', country: 'Mexico',
+        admin: null, description: null, tags: null, vibes: null, confidence: 0.9, price_level: null,
+        best_time: null, activities: null, cuisine: null, amenities: null, practicalInfo: null, recommendedBy: null,
+      },
+    ],
+  }
+  const result = withTikTokTaggedPlace(extraction, {
+    placeName: 'Hyatt Vivid Grand Island resort hotel',
+    placeAddress: 'Blvd. Kukulcan Km.16.5, Cancún, Q.R., Mexico',
+    placeCategory: 'Accommodation',
+  })
+
+  expect(result?.places).toHaveLength(1)
+  expect(result?.places[0]).toMatchObject({
+    name: 'Hyatt Vivid Grand Island',
+    kind: 'hotel',
+    city: 'Cancún',
+    address: 'Blvd. Kukulcan Km.16.5, Cancún, Q.R., Mexico',
+  })
+})
+
+it('keeps the located row when the tag-style extraction row comes last', () => {
+  const extraction = {
+    ...emptyExtraction,
+    places: [
+      {
+        name: 'Hyatt Vivid Grand Island', kind: 'hotel' as const, city: 'Cancún', country: 'Mexico',
+        admin: null, description: null, tags: null, vibes: null, confidence: 0.9, price_level: null,
+        best_time: null, activities: null, cuisine: null, amenities: null, practicalInfo: null, recommendedBy: null,
+      },
+      {
+        name: 'Hyatt Vivid Grand Island resort hotel', kind: 'hotel' as const, city: null, country: null,
+        admin: null, description: null, tags: null, vibes: null, confidence: 0.8, price_level: null,
+        best_time: null, activities: null, cuisine: null, amenities: null, practicalInfo: null, recommendedBy: null,
+      },
+    ],
+  }
+  const result = withTikTokTaggedPlace(extraction, {
+    placeName: 'Hyatt Vivid Grand Island resort hotel',
+    placeAddress: 'Blvd. Kukulcan Km.16.5, Cancún, Q.R., Mexico',
+    placeCategory: 'Accommodation',
+  })
+
+  expect(result?.places).toHaveLength(1)
+  expect(result?.places[0]).toMatchObject({
+    name: 'Hyatt Vivid Grand Island',
+    kind: 'hotel',
+    city: 'Cancún',
+    address: 'Blvd. Kukulcan Km.16.5, Cancún, Q.R., Mexico',
+  })
+})
+
 it('adds a tagged place as a landmark when its category is not a known venue type', () => {
   const result = withTikTokTaggedPlace(emptyExtraction, {
     placeName: 'Praia da Marinha',

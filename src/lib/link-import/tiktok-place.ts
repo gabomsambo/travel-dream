@@ -21,11 +21,20 @@ function taggedVenueKind(category: string | undefined): GeminiExtractionResult['
 
 const GENERIC_VENUE_SUFFIXES = ['resort hotel', 'hotel resort', 'accommodation', 'resort', 'hotel']
 
-function venueNameKey(name: string): string {
+function stripGenericVenueSuffix(name: string): string {
   const trimmed = name.trim().toLocaleLowerCase()
-  const withoutGenericSuffix = GENERIC_VENUE_SUFFIXES.reduce((value, suffix) =>
+  return GENERIC_VENUE_SUFFIXES.reduce((value, suffix) =>
     value.replace(new RegExp(`\\s+${suffix.replace(' ', '\\s+')}\\s*$`, 'i'), ''), trimmed)
-  return normalizedLocation(withoutGenericSuffix)
+}
+
+function venueNameKey(name: string): string {
+  return normalizedLocation(stripGenericVenueSuffix(name))
+}
+
+function taggedPlacePriority(place: Pick<GeminiExtractionResult['places'][number], 'name' | 'city'>): number {
+  const hasCity = Boolean(place.city?.trim())
+  const hasGenericName = stripGenericVenueSuffix(place.name) !== place.name.trim().toLocaleLowerCase()
+  return (hasCity ? 2 : 0) + (hasGenericName ? 0 : 1)
 }
 
 function addressAgreesWithPlace(
@@ -67,7 +76,10 @@ export function withTikTokTaggedPlace(
   const matchingIndexes = extraction.places
     .map((place, index) => matchesTikTokTaggedPlace(place, name, taggedAddress) ? index : -1)
     .filter((index) => index >= 0)
-  const existingIndex = matchingIndexes[0]
+  const existingIndex = matchingIndexes.length > 0
+    ? matchingIndexes.reduce((best, index) =>
+        taggedPlacePriority(extraction.places[index]) > taggedPlacePriority(extraction.places[best]) ? index : best)
+    : undefined
   if (existingIndex !== undefined) {
     const places = [...extraction.places]
     const existing = places[existingIndex]
@@ -79,7 +91,7 @@ export function withTikTokTaggedPlace(
       address: taggedAddress ?? existing.address,
       ...(replacingArea || (taggedAddress && existing.city && !cityAgrees) ? { city: null } : {}),
     }
-    const duplicateIndexes = new Set(matchingIndexes.slice(1))
+    const duplicateIndexes = new Set(matchingIndexes.filter((index) => index !== existingIndex))
     return { ...extraction, places: places.filter((_, index) => !duplicateIndexes.has(index)) }
   }
 

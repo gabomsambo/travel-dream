@@ -45,10 +45,14 @@ Theme log from the capture run: [`activity-bell-theme-log.json`](activity-bell-t
 | `activity-bell-popover-active-tropical.png` | tropical | Same active popover; shell accents differ |
 | `activity-bell-popover-complete-classic.png` | classic | Completed job: `487 processed · 9 failed · 4 still trying · 118 places found`, View results / Dismiss |
 | `activity-bell-popover-complete-tropical.png` | tropical | Same completed popover in tropical |
+| `activity-bell-photo-import-before.png` | classic | Before: Inbox card shows `Importing photos…` while the bell popover says `No background activity` |
+| `activity-bell-photo-import-after.png` | classic | After: bell carries the active dot and `TikTok photo import · Reading 2 of 8 photos` while the import runs |
+
+The `activity-bell-photo-import-*` pair captures the optimistic TikTok photo-import job (classic theme) before its first `/api/mass-upload/status` poll; it is not produced by the capture script above.
 
 **Exercised live:** authenticated `/library` shell, theme cookie round-trip, bell indicator, and rendered popover copy and action controls. Active counts came from an in-page `fetch` mock of `/api/mass-upload/status` after login; completed jobs were hydrated from the signed-in user's `td:activity-jobs:v1:<userId>` key the same way a reload would.
 
-**Unit-tested, not screenshoted:** provider toast-once + persist-across-remount, acknowledge clears storage, poll-paused copy, session list `userId` scope, 404-then-403 on GET/PATCH.
+**Unit-tested, not screenshoted:** provider toast-once + persist-across-remount, acknowledge clears storage, poll-paused copy, session list `userId` scope, 404-then-403 on GET/PATCH, and the optimistic photo-import job surviving its handoff to the real session.
 
 **Reasoned:** in-page Inbox upload card (mass-upload processing/complete screens retired); `toastWithNavigate` / View results href via `uploadResultsHref` (provider unit test covers the call). Stalled rows surface as "still trying" (AGENTS.md Mass-upload queue).
 

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ActivityProvider, useActivityJobs } from '@/components/activity/activity-provider'
@@ -80,13 +81,21 @@ function mockNetwork(opts: {
 
 function JobProbe() {
   const { jobs, connectionState, acknowledge, observeSession, startPhotoImport } = useActivityJobs()
+  const [pendingId, setPendingId] = useState<string | null>(null)
   return (
     <div>
       <div data-testid="phases">{jobs.map(job => job.phase).join(',')}</div>
       <div data-testid="summaries">{jobs.map(job => job.summary).join('|')}</div>
       <div data-testid="connection">{connectionState}</div>
       <button type="button" onClick={() => observeSession(SESSION_ID)}>observe</button>
-      <button type="button" onClick={() => startPhotoImport()}>start photo import</button>
+      <button type="button" onClick={() => setPendingId(startPhotoImport())}>start photo import</button>
+      <button
+        type="button"
+        disabled={!pendingId}
+        onClick={() => { if (pendingId) observeSession(SESSION_ID, 'tiktok-photo-import', pendingId) }}
+      >
+        handoff photo import
+      </button>
       {jobs.map(job => (
         <button key={job.id} type="button" onClick={() => acknowledge(job.id)}>
           dismiss {job.id}
@@ -159,6 +168,38 @@ describe('ActivityProvider', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'start photo import' }))
     await userEvent.click(screen.getByRole('button', { name: 'Activity, 1 in progress' }))
+    expect(await screen.findByText('TikTok photo import')).toBeInTheDocument()
+    expect(screen.getAllByText('Importing photos…')).toHaveLength(2)
+    expect(screen.queryByText('No background activity')).not.toBeInTheDocument()
+  })
+
+  it('keeps the optimistic photo import in the bell while the first status poll is pending', async () => {
+    ;(global.fetch as jest.Mock).mockImplementation((input: RequestInfo) => {
+      const url = String(input)
+      if (url.startsWith('/api/upload/sessions?')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ status: 'success', sessions: [] }),
+        })
+      }
+      if (url.startsWith('/api/mass-upload/status')) {
+        return new Promise(() => {})
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({}) })
+    })
+
+    render(
+      <ActivityProvider ownerUserId="user_a">
+        <JobProbe />
+        <ActivityBell />
+      </ActivityProvider>
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'start photo import' }))
+    await userEvent.click(screen.getByRole('button', { name: 'handoff photo import' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Activity, 1 in progress' }))
+
     expect(await screen.findByText('TikTok photo import')).toBeInTheDocument()
     expect(screen.getAllByText('Importing photos…')).toHaveLength(2)
     expect(screen.queryByText('No background activity')).not.toBeInTheDocument()

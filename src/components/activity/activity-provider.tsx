@@ -176,7 +176,20 @@ export function ActivityProvider({ children, ownerUserId }: { children: ReactNod
     replacingJobId?: string,
   ) => {
     if (!sessionId) return
-    if (replacingJobId) commitJobs(jobsRef.current.filter(job => job.id !== replacingJobId))
+    if (replacingJobId) {
+      if (jobsRef.current.some(job => job.id === sessionId)) {
+        commitJobs(jobsRef.current.filter(job => job.id !== replacingJobId))
+      } else {
+        const now = new Date().toISOString()
+        let replaced = false
+        const next = jobsRef.current.map(job => {
+          if (job.id !== replacingJobId) return job
+          replaced = true
+          return { ...job, id: sessionId, updatedAt: now }
+        })
+        if (replaced) commitJobs(next)
+      }
+    }
     sessionKindsRef.current.set(sessionId, kind)
     sessionIdsRef.current.add(sessionId)
     void pollOneRef.current(sessionId)

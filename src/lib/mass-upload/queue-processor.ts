@@ -21,7 +21,7 @@ import { reserveSpend, SpendLimitError } from '@/lib/spend-guard';
 import { getGooglePlacesEnrichmentService, GooglePlacesUnavailableError } from './google-places-enrichment';
 import { QUEUE_CONFIG } from './queue-config';
 import { extractionContext } from '@/lib/link-import/extraction-context';
-import { withTikTokTaggedPlace } from '@/lib/link-import/tiktok-place';
+import { matchesTikTokTaggedPlace, withTikTokTaggedPlace } from '@/lib/link-import/tiktok-place';
 import { filterSocialLinkEnrichedPlaces, filterSocialLinkExtractedPlaces, filterSocialLinkPlaces } from '@/lib/link-import/place-filter';
 import { isLinkDetails, isLinkProviderResult, type LinkDetailsProvider } from '@/lib/link-import/details';
 import { tiktokPageProvider } from '@/lib/link-import/providers/tiktok-page';
@@ -544,11 +544,10 @@ async function runPipeline(
 
   const tagged = meta.link?.details;
   if (tagged?.placeName) {
-    const taggedName = tagged.placeName.trim().toLocaleLowerCase();
-    const poi = enrichedPlaces.find((place) => place.name.trim().toLocaleLowerCase() === taggedName);
-    if (poi) {
-      if (tagged.placeAddress && !poi.address) poi.address = tagged.placeAddress;
-    }
+    const poi = enrichedPlaces.find((place) =>
+      matchesTikTokTaggedPlace(place, tagged.placeName!, tagged.placeAddress)
+    );
+    if (poi && tagged.placeAddress) poi.address = tagged.placeAddress;
   }
 
   if (enrichedPlaces.length === 0 && knownPhotoPlaceIds.length === 0) return 0;

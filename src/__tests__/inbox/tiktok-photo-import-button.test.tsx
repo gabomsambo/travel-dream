@@ -1,6 +1,17 @@
 /** @jest-environment jsdom */
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { TikTokPhotoImportButton } from '@/components/inbox/tiktok-photo-import-button';
+
+const mockStartPhotoImport = jest.fn();
+const mockObserveSession = jest.fn();
+const mockDismissActivity = jest.fn();
+jest.mock('@/components/activity/activity-provider', () => ({
+  useActivityJobs: () => ({
+    startPhotoImport: mockStartPhotoImport,
+    observeSession: mockObserveSession,
+    dismissActivity: mockDismissActivity,
+  }),
+}));
 
 const mockRouter = { refresh: jest.fn() };
 jest.mock('next/navigation', () => ({ useRouter: () => mockRouter }));
@@ -8,10 +19,40 @@ jest.mock('next/navigation', () => ({ useRouter: () => mockRouter }));
 beforeEach(() => {
   jest.useFakeTimers();
   mockRouter.refresh.mockClear();
+  (global.fetch as jest.Mock).mockReset();
+  mockStartPhotoImport.mockReset().mockReturnValue('pending-photo-import');
+  mockObserveSession.mockReset();
+  mockDismissActivity.mockReset();
 });
 
 afterEach(() => {
   jest.useRealTimers();
+});
+
+it('registers activity before the import request resolves and hands off to its session', async () => {
+  let resolveResponse: ((response: Response) => void) | undefined;
+  (global.fetch as jest.Mock).mockReturnValue(new Promise<Response>((resolve) => {
+    resolveResponse = resolve;
+  }));
+  render(<TikTokPhotoImportButton sourceId="src_link" status={null} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Import photos to find places' }));
+  expect(mockStartPhotoImport).toHaveBeenCalledTimes(1);
+  expect(mockObserveSession).not.toHaveBeenCalled();
+
+  await act(async () => {
+    resolveResponse?.({
+      ok: true,
+      json: async () => ({ imported: 8, sessionId: 'session_tiktok_photos' }),
+    } as Response);
+  });
+
+  await waitFor(() => expect(mockObserveSession).toHaveBeenCalledWith(
+    'session_tiktok_photos',
+    'tiktok-photo-import',
+    'pending-photo-import',
+  ));
+  expect(mockDismissActivity).not.toHaveBeenCalled();
 });
 
 it('polls an import that was already running when the card mounted', () => {

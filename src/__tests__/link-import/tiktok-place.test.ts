@@ -152,3 +152,25 @@ it('clears an extracted hotel district city when TikTok tags an address', () => 
     city: null,
   })
 })
+
+
+it('keeps similarly named venues separate when the tagged address is in another city', () => {
+  const extraction = {
+    ...emptyExtraction,
+    places: [{
+      name: 'Hyatt Vivid Grand Island', kind: 'hotel' as const, city: 'Mexico City', country: 'Mexico',
+      admin: null, description: null, tags: null, vibes: null, confidence: 0.9, price_level: null,
+      best_time: null, activities: null, cuisine: null, amenities: null, practicalInfo: null, recommendedBy: null,
+      address: null,
+    }],
+  }
+  const result = withTikTokTaggedPlace(extraction, {
+    placeName: 'Hyatt Vivid Grand Island resort hotel',
+    placeAddress: 'Blvd. Kukulcan Km.16.5, Cancún, Q.R., Mexico',
+    placeCategory: 'Accommodation',
+  })
+
+  expect(result?.places).toHaveLength(2)
+  expect(result?.places[0].city).toBe('Mexico City')
+  expect(result?.places[1].name).toBe('Hyatt Vivid Grand Island resort hotel')
+})

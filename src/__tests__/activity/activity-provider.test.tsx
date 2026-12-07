@@ -79,13 +79,14 @@ function mockNetwork(opts: {
 }
 
 function JobProbe() {
-  const { jobs, connectionState, acknowledge, observeSession } = useActivityJobs()
+  const { jobs, connectionState, acknowledge, observeSession, startPhotoImport } = useActivityJobs()
   return (
     <div>
       <div data-testid="phases">{jobs.map(job => job.phase).join(',')}</div>
       <div data-testid="summaries">{jobs.map(job => job.summary).join('|')}</div>
       <div data-testid="connection">{connectionState}</div>
       <button type="button" onClick={() => observeSession(SESSION_ID)}>observe</button>
+      <button type="button" onClick={() => startPhotoImport()}>start photo import</button>
       {jobs.map(job => (
         <button key={job.id} type="button" onClick={() => acknowledge(job.id)}>
           dismiss {job.id}
@@ -144,6 +145,23 @@ describe('ActivityProvider', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Activity, 1 in progress' }))
     expect(await screen.findByText('TikTok photo import')).toBeInTheDocument()
     expect(screen.getByText('Reading 2 of 8 photos')).toBeInTheDocument()
+  })
+
+  it('shows an optimistic TikTok photo import in the bell before the request returns', async () => {
+    mockNetwork({ sessions: [] })
+
+    render(
+      <ActivityProvider ownerUserId="user_a">
+        <JobProbe />
+        <ActivityBell />
+      </ActivityProvider>
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'start photo import' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Activity, 1 in progress' }))
+    expect(await screen.findByText('TikTok photo import')).toBeInTheDocument()
+    expect(screen.getAllByText('Importing photos…')).toHaveLength(2)
+    expect(screen.queryByText('No background activity')).not.toBeInTheDocument()
   })
 
   it('keeps polling a batch that is still trying and does not announce it', async () => {

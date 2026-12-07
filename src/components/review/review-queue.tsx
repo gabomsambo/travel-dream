@@ -1709,7 +1709,7 @@ export function ReviewQueue({ entries, postcard, trips, initialPlaceId, uploadSe
 
   return (
     <div className={`${editorialFont.variable} -m-3 min-h-full bg-muted/20 pb-36 sm:-m-6 sm:pb-32`}>
-      <header className="sticky top-0 z-40 border-b bg-background/95 px-3 py-3 backdrop-blur sm:px-6">
+      <header className="sticky -top-3 z-40 border-b bg-background/95 px-3 py-3 backdrop-blur sm:-top-6 sm:px-6">
         <div className="mx-auto flex max-w-[1560px] items-center gap-3">
           <Button type="button" variant="ghost" size="sm" onClick={previous} disabled={busy || previousPlaceId === null}>
             <ArrowLeft className="mr-1.5 h-4 w-4" aria-hidden /> Previous

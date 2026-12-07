@@ -29,7 +29,7 @@ export function TikTokPhotoImportButton({
   placeSetPending?: boolean
 }) {
   const router = useRouter()
-  const { observeSession } = useActivityJobs()
+  const { observeSession, startPhotoImport, dismissActivity } = useActivityJobs()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [imported, setImported] = useState<number | null>(status === 'imported' ? count : null)
@@ -54,6 +54,7 @@ export function TikTokPhotoImportButton({
   }, [importing, importedCount, readingPhotos, router])
 
   async function importPhotos() {
+    const pendingActivityId = startPhotoImport()
     setPending(true)
     setError(null)
     try {
@@ -64,9 +65,11 @@ export function TikTokPhotoImportButton({
       if (!response.ok) throw new Error(payload.error || 'Could not import these photos.')
       setImported(payload.imported ?? 0)
       const activitySessionId = payload.sessionId ?? sessionId
-      if (activitySessionId) observeSession(activitySessionId, 'tiktok-photo-import')
+      if (activitySessionId) observeSession(activitySessionId, 'tiktok-photo-import', pendingActivityId)
+      else dismissActivity(pendingActivityId)
       router.refresh()
     } catch (cause) {
+      dismissActivity(pendingActivityId)
       setError(cause instanceof Error ? cause.message : 'Could not import these photos.')
     } finally {
       setPending(false)

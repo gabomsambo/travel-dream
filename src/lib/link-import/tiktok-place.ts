@@ -1,6 +1,6 @@
 import type { GeminiExtractionResult } from '@/types/extraction-pipeline'
 import type { LinkDetails } from '@/types/link-import'
-import { AREA_KINDS } from '@/lib/link-import/place-filter'
+import { AREA_KINDS, normalizedLocation } from '@/lib/link-import/place-filter'
 
 function taggedVenueKind(category: string | undefined): GeminiExtractionResult['places'][number]['kind'] | null {
   const value = category?.toLocaleLowerCase() ?? ''
@@ -19,6 +19,50 @@ function taggedVenueKind(category: string | undefined): GeminiExtractionResult['
   return 'landmark'
 }
 
+const GENERIC_VENUE_SUFFIXES = ['resort hotel', 'hotel resort', 'accommodation', 'resort', 'hotel']
+
+function stripGenericVenueSuffix(name: string): string {
+  const trimmed = name.trim().toLocaleLowerCase()
+  return GENERIC_VENUE_SUFFIXES.reduce((value, suffix) =>
+    value.replace(new RegExp(`\\s+${suffix.replace(' ', '\\s+')}\\s*$`, 'i'), ''), trimmed)
+}
+
+function venueNameKey(name: string): string {
+  return normalizedLocation(stripGenericVenueSuffix(name))
+}
+
+function taggedPlacePriority(place: Pick<GeminiExtractionResult['places'][number], 'name' | 'city'>): number {
+  const hasCity = Boolean(place.city?.trim())
+  const hasGenericName = stripGenericVenueSuffix(place.name) !== place.name.trim().toLocaleLowerCase()
+  return (hasCity ? 2 : 0) + (hasGenericName ? 0 : 1)
+}
+
+function addressAgreesWithPlace(
+  taggedAddress: string | null | undefined,
+  place: { address?: string | null; city?: string | null; admin?: string | null; country?: string | null },
+): boolean {
+  if (!taggedAddress?.trim()) return false
+  const taggedKey = normalizedLocation(taggedAddress)
+  const placeAddress = normalizedLocation(place.address ?? '')
+  if (placeAddress && (taggedKey.includes(placeAddress) || placeAddress.includes(taggedKey))) return true
+  return [place.city, place.admin]
+    .filter((value): value is string => Boolean(value?.trim()))
+    .some((value) => {
+      const key = normalizedLocation(value)
+      return key.length >= 4 && taggedKey.includes(key)
+    })
+}
+
+export function matchesTikTokTaggedPlace(
+  place: Pick<GeminiExtractionResult['places'][number], 'name' | 'address' | 'city' | 'admin' | 'country'>,
+  taggedName: string,
+  taggedAddress: string | null | undefined,
+): boolean {
+  if (place.name.trim().toLocaleLowerCase() === taggedName.trim().toLocaleLowerCase()) return true
+  const key = venueNameKey(taggedName)
+  return Boolean(key && key === venueNameKey(place.name) && addressAgreesWithPlace(taggedAddress, place))
+}
+
 /** Add TikTok's tagged POI to extraction even when Gemini misses the metadata. */
 export function withTikTokTaggedPlace(
   extraction: GeminiExtractionResult | undefined,
@@ -27,22 +71,28 @@ export function withTikTokTaggedPlace(
   const name = details?.placeName?.trim()
   const kind = taggedVenueKind(details?.placeCategory)
   if (!extraction || !name || !kind) return extraction
+  const taggedAddress = details?.placeAddress
 
-  const existingIndex = extraction.places.findIndex(
-    (place) => place.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase(),
-  )
-  if (existingIndex >= 0) {
+  const matchingIndexes = extraction.places
+    .map((place, index) => matchesTikTokTaggedPlace(place, name, taggedAddress) ? index : -1)
+    .filter((index) => index >= 0)
+  const existingIndex = matchingIndexes.length > 0
+    ? matchingIndexes.reduce((best, index) =>
+        taggedPlacePriority(extraction.places[index]) > taggedPlacePriority(extraction.places[best]) ? index : best)
+    : undefined
+  if (existingIndex !== undefined) {
     const places = [...extraction.places]
     const existing = places[existingIndex]
     const replacingArea = AREA_KINDS.has(existing.kind)
-    const taggedAddress = details?.placeAddress
+    const cityAgrees = addressAgreesWithPlace(taggedAddress, { city: existing.city })
     places[existingIndex] = {
       ...existing,
       kind: replacingArea ? kind : existing.kind,
       address: taggedAddress ?? existing.address,
-      ...(replacingArea || taggedAddress ? { city: null } : {}),
+      ...(replacingArea || (taggedAddress && existing.city && !cityAgrees) ? { city: null } : {}),
     }
-    return { ...extraction, places }
+    const duplicateIndexes = new Set(matchingIndexes.filter((index) => index !== existingIndex))
+    return { ...extraction, places: places.filter((_, index) => !duplicateIndexes.has(index)) }
   }
 
   return {
@@ -50,7 +100,7 @@ export function withTikTokTaggedPlace(
     places: [...extraction.places, {
       name,
       kind,
-      address: details?.placeAddress ?? null,
+      address: taggedAddress ?? null,
       // TikTok's placeCity is often a municipality. Let the tagged address
       // resolve the venue's actual city through Google Places instead.
       city: null,

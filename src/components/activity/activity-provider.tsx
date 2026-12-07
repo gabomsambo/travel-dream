@@ -22,6 +22,7 @@ import { anythingLeftInUpload, type UploadLeftoverRows } from '@/lib/upload-shee
 import {
   computeEta,
   isSessionComplete,
+  emptyMassUploadCounts,
   normalizeCounts,
   type EtaTiming,
   type MassUploadStatusPayload,
@@ -41,7 +42,9 @@ interface SessionRow {
 interface ActivityJobsContextValue {
   jobs: ActivityJob[]
   connectionState: ActivityConnectionState
-  observeSession: (sessionId: string, kind?: ActivityJobKind) => void
+  observeSession: (sessionId: string, kind?: ActivityJobKind, replacingJobId?: string) => void
+  startPhotoImport: () => string
+  dismissActivity: (jobId: string) => void
   acknowledge: (sessionId: string) => void
 }
 
@@ -49,6 +52,8 @@ const ActivityJobsContext = createContext<ActivityJobsContextValue>({
   jobs: [],
   connectionState: 'idle',
   observeSession: () => {},
+  startPhotoImport: () => '',
+  dismissActivity: () => {},
   acknowledge: () => {},
 })
 
@@ -165,12 +170,56 @@ export function ActivityProvider({ children, ownerUserId }: { children: ReactNod
 
   const pollOneRef = useRef<(sessionId: string) => Promise<void>>(async () => {})
 
-  const observeSession = useCallback((sessionId: string, kind: ActivityJobKind = 'mass-upload') => {
+  const observeSession = useCallback((
+    sessionId: string,
+    kind: ActivityJobKind = 'mass-upload',
+    replacingJobId?: string,
+  ) => {
     if (!sessionId) return
+    if (replacingJobId) {
+      if (jobsRef.current.some(job => job.id === sessionId)) {
+        commitJobs(jobsRef.current.filter(job => job.id !== replacingJobId))
+      } else {
+        const now = new Date().toISOString()
+        let replaced = false
+        const next = jobsRef.current.map(job => {
+          if (job.id !== replacingJobId) return job
+          replaced = true
+          return { ...job, id: sessionId, updatedAt: now }
+        })
+        if (replaced) commitJobs(next)
+      }
+    }
     sessionKindsRef.current.set(sessionId, kind)
     sessionIdsRef.current.add(sessionId)
     void pollOneRef.current(sessionId)
-  }, [])
+  }, [commitJobs])
+
+  const startPhotoImport = useCallback(() => {
+    const id = `tiktok-photo-import-pending:${Date.now()}:${Math.random().toString(36).slice(2)}`
+    const now = new Date().toISOString()
+    const job: ActivityJob = {
+      id,
+      kind: 'tiktok-photo-import',
+      phase: 'active',
+      summary: 'Importing photos…',
+      href: '/inbox',
+      counts: emptyMassUploadCounts,
+      total: 0,
+      placesCreated: 0,
+      estimatedMinutesRemaining: null,
+      announced: false,
+      anythingLeft: true,
+      updatedAt: now,
+    }
+    commitJobs([...jobsRef.current, job])
+    return id
+  }, [commitJobs])
+
+  const dismissActivity = useCallback((jobId: string) => {
+    if (!jobId) return
+    commitJobs(jobsRef.current.filter(job => job.id !== jobId))
+  }, [commitJobs])
 
   const applyPayload = useCallback((sessionId: string, data: MassUploadStatusPayload) => {
     const counts = normalizeCounts(data.counts)
@@ -317,7 +366,7 @@ export function ActivityProvider({ children, ownerUserId }: { children: ReactNod
   }, [applyPayload, ownerUserId])
 
   return (
-    <ActivityJobsContext.Provider value={{ jobs, connectionState, observeSession, acknowledge }}>
+    <ActivityJobsContext.Provider value={{ jobs, connectionState, observeSession, startPhotoImport, dismissActivity, acknowledge }}>
       {children}
     </ActivityJobsContext.Provider>
   )

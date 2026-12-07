@@ -803,6 +803,80 @@ describe('processQueue', () => {
     );
   });
 
+  it('reconciles the tagged Hyatt resort-hotel name with the extracted Cancun hotel', async () => {
+    const sourceLink = {
+      platform: 'tiktok',
+      kind: 'tiktok-video',
+      postId: '7694185850497666335',
+      handle: 'creator',
+      canonicalUrl: 'https://www.tiktok.com/@creator/video/7694185850497666335',
+      needsResolution: false,
+      resolution: { status: 'not-needed' },
+      providers: [{ provider: 'tiktok-page', status: 'empty', reason: 'transient', fetchedAt: '2026-03-01T00:00:00.000Z' }],
+    };
+    const source = createMockSource({
+      type: 'url',
+      uri: sourceLink.canonicalUrl,
+      ocrText: 'Saved TikTok link',
+      meta: { link: sourceLink },
+    });
+    const details = {
+      placeName: 'Hyatt Vivid Grand Island resort hotel',
+      placeAddress: 'Blvd. Kukulcan Km.16.5, Cancún, Q.R., Mexico',
+      placeCategory: 'Accommodation',
+      placeCity: 'Benito Juárez',
+    };
+    const extractedPlace = {
+      ...createMockExtractionResult().places[0],
+      name: 'Hyatt Vivid Grand Island',
+      kind: 'hotel' as const,
+      city: 'Cancún',
+      country: 'Mexico',
+      address: null,
+    };
+    queueOf(source);
+    (tiktokPageProvider.getDetails as jest.Mock).mockResolvedValue({ details });
+    mockGetSourceById.mockResolvedValue({ ...source, meta: { link: { ...sourceLink, details } } });
+    mockExtractFromText.mockResolvedValue({ ...createMockExtractionResult(), places: [extractedPlace] });
+    mockEnrichPlaces.mockImplementation(async (places: Array<Record<string, unknown>>) => places.map((place) => ({
+      ...place,
+      coords: { lat: 21.1772907, lon: -86.8075708 },
+      city: 'Cancún',
+      address: 'Google formatted address',
+      country: 'Mexico',
+      googlePlaceId: 'ChIJ_hyatt',
+    })));
+
+    const result = await processQueue({ workerId: 'w_tiktok_hyatt_reconcile' });
+
+    expect(result.completed).toBe(1);
+    expect(mockEnrichPlaces).toHaveBeenCalledWith(
+      [expect.objectContaining({
+        name: 'Hyatt Vivid Grand Island',
+        kind: 'hotel',
+        city: 'Cancún',
+        country: 'Mexico',
+        address: details.placeAddress,
+      })],
+      source.userId,
+      expect.any(AbortSignal),
+      { allowNameOnly: true },
+    );
+    expect(mockCreatePlaces).toHaveBeenCalledWith(
+      [expect.objectContaining({
+        name: 'Hyatt Vivid Grand Island',
+        city: 'Cancún',
+        country: 'Mexico',
+        address: details.placeAddress,
+        coords: { lat: 21.1772907, lon: -86.8075708 },
+      })],
+      source.id,
+      source.userId,
+    );
+    const [savedPlaces] = mockCreatePlaces.mock.calls.at(-1)!;
+    expect(savedPlaces).toHaveLength(1);
+  });
+
   it('matches a carousel slide to known places without Google enrichment or new places', async () => {
     const source = createMockSource({
       id: 'src_known_photo',
